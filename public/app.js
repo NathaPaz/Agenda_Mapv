@@ -528,6 +528,71 @@ function ajustes() {
 // ================= Notificações =================
 const ehIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const instalado = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
+
+// ================= Instalação (ícone na tela inicial) =================
+const UA = navigator.userAgent;
+const aparelho = (() => {
+  const ios = ehIOS, android = /Android/i.test(UA);
+  const dentroDeApp = /Instagram|FBAN|FBAV|FB_IAB|FBIOS|Line\/|TikTok|Snapchat|Twitter|LinkedInApp/i.test(UA) || (android && /; wv\)/.test(UA));
+  let navegador = 'outro';
+  if (ios) navegador = /CriOS/.test(UA) ? 'chrome' : /FxiOS/.test(UA) ? 'firefox' : /EdgiOS/.test(UA) ? 'edge' : /GSA\//.test(UA) ? 'google' : 'safari';
+  else if (android) navegador = /SamsungBrowser/.test(UA) ? 'samsung' : /Firefox/.test(UA) ? 'firefox' : /EdgA/.test(UA) ? 'edge' : /OPR|Opera/.test(UA) ? 'opera' : /Chrome/.test(UA) ? 'chrome' : 'outro';
+  const sistema = ios ? (/iPad/.test(UA) || !/iPhone|iPod/.test(UA) ? 'iPad' : 'iPhone') : android ? 'Android' : 'computador';
+  if (dentroDeApp) navegador = /Instagram/i.test(UA) ? 'instagram' : /FBAN|FBAV|FB_IAB|FBIOS/.test(UA) ? 'facebook' : /TikTok/i.test(UA) ? 'tiktok' : 'app';
+  return { ios, android, celular: ios || android, dentroDeApp, navegador, sistema };
+})();
+let pedidoInstalar = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); pedidoInstalar = e; document.querySelector('[data-instalar-agora]')?.removeAttribute('hidden'); document.querySelector('[data-ou]')?.removeAttribute('hidden'); });
+window.addEventListener('appinstalled', () => { pedidoInstalar = null; telaInstalar(true); });
+const precisaInstalar = () => aparelho.celular && !instalado() && !(S.modo === 'demo' && guardar.ler('mapv-previa-instalar', false));
+const NOME_NAV = { safari: 'Safari', chrome: 'Chrome', firefox: 'Firefox', edge: 'Edge', samsung: 'Samsung Internet', opera: 'Opera', google: 'app do Google', instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', app: 'outro aplicativo', outro: 'navegador' };
+
+function telaInstalar(pronto = false) {
+  const a = aparelho; const b = (t) => `<b>${t}</b>`; const ic = (n) => icone(n, 'ic-p ic-inline');
+  let titulo = 'Instale a agenda no seu celular', intro, passos = [], extra = '';
+  if (pronto) {
+    titulo = 'Pronto, a agenda foi instalada';
+    intro = 'Agora feche esta página e abra a <b>Agenda MAPV</b> pelo ícone novo na tela inicial. É por lá que você entra e recebe os avisos.';
+  } else if (a.dentroDeApp) {
+    intro = `Você abriu o link de dentro de outro aplicativo. Abra no ${a.ios ? 'Safari' : 'Chrome'} para instalar:`;
+    passos = a.ios
+      ? [`Toque em ${ic('tresPontos')} ou ${ic('compartilhar')} no canto da tela.`, `Escolha ${b('Abrir no Safari')} (ou “Abrir no navegador”).`, 'Lá, siga as instruções que vão aparecer.']
+      : [`Toque em ${ic('tresPontos')} no canto de cima.`, `Escolha ${b('Abrir no Chrome')} (ou “Abrir no navegador”).`, 'Lá, siga as instruções que vão aparecer.'];
+    extra = '<button class="botao botao-vidro botao-largo" data-copiar>Copiar o link da agenda</button>';
+  } else if (a.ios && a.navegador !== 'safari') {
+    intro = `No ${a.sistema}, a instalação funciona pelo ${b('Safari')}. Você está no ${NOME_NAV[a.navegador]}.`;
+    passos = ['Toque em <b>Copiar o link</b> aqui embaixo.', `Abra o ${b('Safari')}, cole o link na barra de endereço e abra.`, 'Lá, siga as instruções que vão aparecer.'];
+    extra = '<button class="botao botao-ouro botao-largo" data-copiar>Copiar o link</button>';
+  } else if (a.ios) {
+    intro = `Para usar a agenda e receber os avisos no ${a.sistema}, ela precisa estar na Tela de Início:`;
+    passos = [`Toque em ${ic('compartilhar')} ${b('Compartilhar')}, na barra do Safari.`, `Role e toque em ${ic('adicionar')} ${b('Adicionar à Tela de Início')}.`, `Toque em ${b('Adicionar')}, no canto de cima.`, `Feche o Safari e abra a ${b('Agenda MAPV')} pelo ícone novo.`];
+  } else if (a.navegador === 'samsung') {
+    intro = 'Para usar a agenda e receber os avisos, ela precisa estar na tela inicial:';
+    passos = [`Toque no menu ${b('≡')}, embaixo.`, `Toque em ${b('Adicionar página a')} › ${b('Tela inicial')}.`, `Abra a ${b('Agenda MAPV')} pelo ícone novo.`];
+    extra = '<button class="botao botao-ouro botao-largo" data-instalar-agora hidden>Instalar a agenda</button>';
+  } else if (a.android) {
+    intro = `Para usar a agenda e receber os avisos, ela precisa estar na tela inicial${a.navegador !== 'chrome' ? `. O mais fácil é pelo ${b('Chrome')}` : ''}:`;
+    passos = [`Toque em ${ic('tresPontos')}, no canto de cima do ${a.navegador === 'chrome' ? 'Chrome' : NOME_NAV[a.navegador]}.`, `Toque em ${b('Instalar app')} (ou “Adicionar à tela inicial”) e confirme.`, `Abra a ${b('Agenda MAPV')} pelo ícone novo.`];
+    extra = '<button class="botao botao-ouro botao-largo" data-instalar-agora hidden>Instalar a agenda</button>';
+  }
+  $app.innerHTML = `<div class="entrar"><div class="entrar-cartao"><div class="entrar-miolo instalar revela">
+    <img src="/logo.png" alt="MAPV">
+    <span class="aparelho">${icone('celular', 'ic-p')}${a.sistema}${a.celular ? ' · ' + NOME_NAV[a.navegador] : ''}</span>
+    <h1>${titulo}</h1>
+    <p>${intro}</p>
+    ${a.android && extra ? `${extra}<p class="ou-menu" data-ou hidden>Ou pelo menu do navegador:</p>` : ''}
+    ${passos.length ? `<ol class="passos-push">${passos.map((t) => `<li>${t}</li>`).join('')}</ol>` : ''}
+    ${a.android ? '' : extra}
+    ${S.modo === 'demo' ? '<button class="botao botao-vidro botao-largo" data-previa-instalar>Continuar na prévia</button>' : ''}
+  </div></div></div>`;
+  const instalarAgora = $app.querySelector('[data-instalar-agora]');
+  if (instalarAgora && pedidoInstalar) { instalarAgora.hidden = false; $app.querySelector('[data-ou]')?.removeAttribute('hidden'); }
+  instalarAgora?.addEventListener('click', async () => { if (!pedidoInstalar) return; pedidoInstalar.prompt(); const r = await pedidoInstalar.userChoice; if (r.outcome === 'accepted') telaInstalar(true); });
+  $app.querySelector('[data-copiar]')?.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(location.origin + '/'); avisar('Link copiado'); } catch { avisar(location.origin); }
+  });
+  $app.querySelector('[data-previa-instalar]')?.addEventListener('click', () => { guardar.por('mapv-previa-instalar', true); iniciar(); });
+}
 const pushSuportado = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 S.push = { inscrito: false, prefs: guardar.ler('mapv-push-prefs', { mudancas: true, lembretes: true }) };
 const b64uParaBytes = (t) => { const b = atob((t + '='.repeat((4 - t.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(b, (c) => c.charCodeAt(0)); };
@@ -686,8 +751,11 @@ async function iniciar() {
     if (cache && S.codigo && navigator.onLine === false) { S.eventos = cache.eventos; S.espacos = cache.espacos; desenhar(); avisar('Sem internet: mostrando a última agenda salva'); return; }
     S.modo = 'demo';
     const d = demo.carregar(); S.eventos = d.eventos; S.espacos = d.espacos; if (d.lideres) S.lideres = d.lideres;
+    if (precisaInstalar()) return telaInstalar();
     desenhar(); garantirPessoa(); return;
   }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  if (precisaInstalar()) return telaInstalar();
   if (saude.lideres?.length) S.lideres = saude.lideres;
   if (!saude.temCodigo || !S.codigo) return telaEntrar(saude.temCodigo);
   try { await carregar(); await verificarPush(); desenhar(); garantirPessoa(); } catch (e) { if (e.status === 401) telaEntrar(true, 'O código mudou. Entre de novo.'); else { avisar(e.message); const c = guardar.ler('mapv-cache', null); if (c) { S.eventos = c.eventos; S.espacos = c.espacos; desenhar(); } } }

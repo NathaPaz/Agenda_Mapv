@@ -879,3 +879,18 @@ body { background: linear-gradient(180deg, #0c1a33 0%, #070f1f 40%, #03060d 100%
 .aviso { opacity: 0; visibility: hidden; transform: translate(-50%, -24px); transition: transform .5s var(--mola), opacity .25s, visibility 0s linear .5s; }
 .aviso:empty { display: none; }
 .aviso.ver { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: transform .5s var(--mola), opacity .25s, visibility 0s; }
+
+/* tela de instalação */
+.instalar { text-align: left; }
+.instalar img { margin: 0 auto 12px; }
+.instalar h1 { text-align: center; }
+.instalar > p { text-align: center; margin-bottom: 20px; }
+.aparelho { display: flex; width: max-content; margin: 0 auto 10px; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 8px; font-size: 13px; color: var(--t2); background: var(--sup); box-shadow: inset 0 0 0 .5px var(--fio-s); }
+.aparelho .ic { color: var(--ouro); }
+.ic-inline { display: inline-block; vertical-align: -3px; width: 18px; height: 18px; color: var(--ouro); }
+.instalar .passos-push { margin-bottom: 20px; }
+.instalar .botao-largo { width: 100%; }
+
+.instalar .botao { justify-content: center; }
+.instalar [data-instalar-agora] { margin: 0 0 6px; min-height: 54px; font-size: 17px; }
+.ou-menu { text-align: center; font-size: 14px !important; color: var(--t3) !important; margin: 14px 0 10px !important; }

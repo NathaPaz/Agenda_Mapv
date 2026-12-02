@@ -330,7 +330,7 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !folhaAt
 
 function avisar(txt) {
   const a = document.getElementById('aviso'); a.textContent = txt; a.classList.add('ver');
-  clearTimeout(avisar.t); avisar.t = setTimeout(() => a.classList.remove('ver'), 2600);
+  clearTimeout(avisar.t); avisar.t = setTimeout(() => { a.classList.remove('ver'); setTimeout(() => { if (!a.classList.contains('ver')) a.textContent = ''; }, 600); }, 2600);
 }
 
 // ---------- Detalhes ----------

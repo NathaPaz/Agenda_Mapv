@@ -874,3 +874,8 @@ body { background: linear-gradient(180deg, #0c1a33 0%, #070f1f 40%, #03060d 100%
 .passos-push li::marker { color: var(--ouro); font-weight: 700; }
 .botao-largo { width: 100%; justify-content: center; margin-top: 8px; }
 .painel-cab .det-ic { color: var(--ouro); }
+
+/* aviso: some de verdade quando não está em uso (no iPhone ficava uma bolinha branca no topo) */
+.aviso { opacity: 0; visibility: hidden; transform: translate(-50%, -24px); transition: transform .5s var(--mola), opacity .25s, visibility 0s linear .5s; }
+.aviso:empty { display: none; }
+.aviso.ver { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: transform .5s var(--mola), opacity .25s, visibility 0s; }

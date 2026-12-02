@@ -121,7 +121,7 @@ async function chamar(metodo, caminho, corpo) {
   }
   const r = await fetch('/api' + caminho, {
     method: metodo,
-    headers: { 'Content-Type': 'application/json', 'X-Mapv-Codigo': S.codigo || '', 'X-Mapv-Nome': encodeURIComponent(S.nome || ''), 'X-Mapv-Modo': instalado() ? 'app' : 'navegador', ...(S.adminSenha ? { 'X-Mapv-Admin': S.adminSenha } : {}) },
+    headers: { 'Content-Type': 'application/json', 'X-Mapv-Codigo': S.codigo || '', 'X-Mapv-Nome': encodeURIComponent(S.nome || ''), 'X-Mapv-Modo': instalado() ? 'app' : 'navegador', ...(S.acabouDeEntrar && caminho === '/tudo' ? { 'X-Mapv-Login': '1' } : {}), ...(S.adminSenha ? { 'X-Mapv-Admin': S.adminSenha } : {}) },
     body: corpo ? JSON.stringify(corpo) : undefined,
   });
   const dados = await r.json().catch(() => ({}));
@@ -521,7 +521,7 @@ function ajustes() {
     p.querySelector('[data-admin]')?.addEventListener('click', () => { fecharFolha(true); entrarAdmin(); });
     p.querySelector('[data-sair]')?.addEventListener('click', () => { guardar.tirar('mapv-codigo'); guardar.tirar('mapv-adm'); S.adminSenha = null; S.codigo = null; fecharFolha(); telaEntrar(true); });
     if (!adm) return;
-    p.querySelector('[data-registro]').onclick = async () => { fecharFolha(true); try { S.adminAba = 'pessoas'; await carregarAdmin(); irPara('admin'); } catch (e) { avisar(e.message); } };
+    p.querySelector('[data-registro]').onclick = async () => { fecharFolha(true); try { S.adminAba = 'resumo'; await carregarAdmin(); irPara('admin'); } catch (e) { avisar(e.message); } };
     p.querySelector('[data-sair-adm]').onclick = () => { sairAdmin(); fecharFolha(); };
     let lista = S.espacos.map((e) => ({ ...e }));
     const lids = p.querySelector('[data-lids]');
@@ -724,7 +724,7 @@ async function entrarAdmin() {
         S.adminSenha = senha;
         await chamar('POST', '/admin/entrar');
         guardar.por('mapv-adm', senha);
-        fecharFolha(true); S.adminAba = 'pessoas'; await carregarAdmin(); irPara('admin'); avisar('Você entrou como administrador');
+        fecharFolha(true); S.adminAba = 'resumo'; await carregarAdmin(); irPara('admin'); avisar('Você entrou como administrador');
       } catch (x) { S.adminSenha = null; err(x.message); }
     };
   });
@@ -738,45 +738,121 @@ const quandoFoi = (ms) => {
   const n = Math.round((deIso(hojeIso()) - deIso(dia)) / 864e5);
   return n < 7 ? `${DIAS[d.getDay()]}, ${h}` : `${d.getDate()}/${d.getMonth() + 1}, ${h}`;
 };
+// --- textos claros para o registro ---
+const TIPO_ACAO = {
+  'Fez login': { tipo: 'entradas', cor: 'azul', verbo: 'fez login (entrou com o código da igreja)' },
+  'Abriu a agenda': { tipo: 'entradas', cor: 'azul', verbo: 'abriu a agenda' },
+  'Ativou as notificações': { tipo: 'entradas', cor: 'verde', verbo: 'ativou as notificações' },
+  'Marcou um evento': { tipo: 'eventos', cor: 'ouro', verbo: 'marcou o evento' },
+  'Alterou um evento': { tipo: 'eventos', cor: 'ouro', verbo: 'alterou o evento' },
+  'Cancelou um dia de evento': { tipo: 'eventos', cor: 'vermelho', verbo: 'cancelou um dia do evento' },
+  'Apagou um evento': { tipo: 'eventos', cor: 'vermelho', verbo: 'apagou o evento' },
+  'Errou o código da igreja': { tipo: 'alertas', cor: 'vermelho', verbo: 'tentou entrar com o código errado' },
+  'Errou a senha do administrador': { tipo: 'alertas', cor: 'vermelho', verbo: 'errou a senha do administrador' },
+};
+const infoAcao = (a) => TIPO_ACAO[a] || { tipo: 'admin', cor: 'cinza', verbo: a.charAt(0).toLowerCase() + a.slice(1) };
+const comoEntrou = (ap) => {
+  if (!ap) return '';
+  const [so, modo] = ap.split(' · ');
+  return modo === 'app instalado' ? `${so}, pelo ícone da agenda` : `${so}, pelo navegador ${modo}`;
+};
+const quandoLongo = (ms) => { const d = new Date(ms); return `${d.getDate()}/${d.getMonth() + 1} às ${d.getHours()}h${p2(d.getMinutes())}`; };
+
+// junta tudo o que se sabe de cada líder
+function situacaoLideres() {
+  const { resumo = [], notificacoes = [], pessoas = [] } = S.admin;
+  const lideres = S.admin.lideres?.length ? S.admin.lideres : S.lideres;
+  const notif = Object.fromEntries(notificacoes.map((x) => [x.nome, x.n]));
+  const ultAparelho = Object.fromEntries(pessoas.map((x) => [x.nome, x.aparelho]));
+  return lideres.map((l) => {
+    const nome = nomeLider(l);
+    const linhas = resumo.filter((r) => r.nome === nome && !/^Errou/.test(r.acao));
+    const conta = (acao) => linhas.find((r) => r.acao === acao)?.n || 0;
+    const primeiro = linhas.length ? Math.min(...linhas.map((r) => r.primeiro)) : null;
+    const ultimo = linhas.length ? Math.max(...linhas.map((r) => r.ultimo)) : null;
+    const instalou = linhas.some((r) => r.instalado);
+    const avisos = !!notif[nome];
+    const estado = !primeiro ? 'nunca' : avisos ? 'ok' : 'semaviso';
+    return { nome, primeiro, ultimo, instalou, avisos, estado, aparelho: ultAparelho[nome],
+      logins: conta('Fez login'), aberturas: conta('Abriu a agenda'), marcou: conta('Marcou um evento'),
+      alterou: conta('Alterou um evento') + conta('Cancelou um dia de evento'), apagou: conta('Apagou um evento') };
+  });
+}
+
 function vistaAdmin() {
   if (!S.admin) return '<section><p class="push-txt">Carregando…</p></section>';
-  const { registros, pessoas, notificacoes } = S.admin;
-  const lideres = S.admin.lideres?.length ? S.admin.lideres : S.lideres;
-  const porNome = Object.fromEntries(pessoas.map((x) => [x.nome, x]));
-  const notif = Object.fromEntries(notificacoes.map((x) => [x.nome, x.n]));
-  const linhasPessoas = lideres.map((l) => {
-    const n = nomeLider(l); const x = porNome[n];
-    return `<button class="adm-pessoa" data-acao="adm-filtro" data-nome="${esc(n)}">
-      <span class="adm-nome"><b>${esc(n)}</b><small>${x ? esc(x.aparelho || '') : 'Ainda não entrou na agenda'}</small></span>
-      <span class="adm-ult${x ? '' : ' nunca'}">${quandoFoi(x?.ultimo)}<small>${notif[n] ? '<span class="ok">Avisos ativos</span>' : '<span class="nao">Sem avisos</span>'}</small></span>
-    </button>`;
-  }).join('');
-  const nunca = lideres.filter((l) => !porNome[nomeLider(l)]).length;
-  const semAviso = lideres.filter((l) => !notif[nomeLider(l)]).length;
-  const filtrados = registros.filter((r) => !S.adminNome || r.nome === S.adminNome);
-  const grupos = {};
-  for (const r of filtrados) (grupos[iso(new Date(r.em))] ||= []).push(r);
-  const linhasReg = Object.keys(grupos).map((d) => `<div class="dia-grupo"><h3>${diaRelativo(d) === 'Hoje' ? 'Hoje' : capital(diaNome(d))}</h3>
-    ${grupos[d].map((r) => { const t = new Date(r.em); const alerta = /^Errou/.test(r.acao);
-      return `<div class="adm-reg${alerta ? ' alerta' : ''}"><span class="adm-hora">${t.getHours()}h${p2(t.getMinutes())}</span><span class="adm-txt"><b>${esc(r.nome || 'Alguém')}</b> ${esc(r.acao.charAt(0).toLowerCase() + r.acao.slice(1))}${r.detalhe ? `<small>${esc(r.detalhe)}</small>` : ''}<small class="adm-ap">${esc(r.aparelho || '')}${r.local ? ' · ' + esc(r.local) : ''}</small></span></div>`; }).join('')}</div>`).join('');
-  const aba = S.adminAba || 'pessoas';
-  return `<section class="revela">
-    <div class="visao-cab"><h1 class="visao-tit">Administrador<small>Registro dos últimos ${S.adminDias || 30} dias</small></h1></div>
-    <div class="adm-abas" role="tablist">
-      <button role="tab" aria-selected="${aba === 'pessoas'}" data-acao="adm-aba" data-aba="pessoas">Pessoas</button>
-      <button role="tab" aria-selected="${aba === 'registro'}" data-acao="adm-aba" data-aba="registro">Registro</button>
-    </div>
-    ${aba === 'pessoas' ? `
-      <div class="adm-resumo"><span><b>${lideres.length - nunca}</b> de ${lideres.length} já entraram</span><span><b>${lideres.length - semAviso}</b> com avisos ativos</span></div>
-      <div class="bloco-lista">${linhasPessoas}</div>
-      <p class="nota-rodape">Toque numa pessoa para ver o que ela fez.</p>` : `
+  const aba = S.adminAba || 'resumo';
+  const gente = situacaoLideres();
+  const ESTADO = { ok: ['ok', 'Usando, com avisos'], semaviso: ['atencao', 'Entrou, mas sem avisos'], nunca: ['nunca', 'Nunca entrou'] };
+  const selo = (p) => `<span class="selo-est ${ESTADO[p.estado][0]}">${ESTADO[p.estado][1]}</span>`;
+  const nomes = (lista) => lista.map((p) => `<button class="nome-chip" data-acao="adm-filtro" data-nome="${esc(p.nome)}">${esc(p.nome)}</button>`).join('');
+  const hoje = hojeIso();
+  const deHoje = S.admin.registros.filter((r) => iso(new Date(r.em)) === hoje);
+  const abriramHoje = [...new Set(deHoje.filter((r) => r.nome && infoAcao(r.acao).tipo === 'entradas').map((r) => r.nome))];
+  const eventosHoje = deHoje.filter((r) => infoAcao(r.acao).tipo === 'eventos').length;
+  const erros7 = S.admin.registros.filter((r) => infoAcao(r.acao).tipo === 'alertas' && r.em > Date.now() - 7 * 864e5).length;
+
+  let corpo = '';
+  if (aba === 'resumo') {
+    const grupo = (est) => gente.filter((p) => p.estado === est);
+    corpo = `
+      <div class="adm-contas">
+        <div class="ok"><b>${grupo('ok').length}</b>usando a agenda, com avisos</div>
+        <div class="atencao"><b>${grupo('semaviso').length}</b>entraram, mas sem avisos</div>
+        <div class="nunca"><b>${grupo('nunca').length}</b>nunca entraram</div>
+      </div>
+      <div class="adm-cartao"><h3>Hoje</h3>
+        <p>${abriramHoje.length ? `<b>${abriramHoje.length}</b> ${abriramHoje.length === 1 ? 'pessoa abriu' : 'pessoas abriram'} a agenda: ${abriramHoje.map(esc).join(', ')}.` : 'Ninguém abriu a agenda hoje ainda.'}</p>
+        <p>${eventosHoje ? `<b>${eventosHoje}</b> ${eventosHoje === 1 ? 'mudança' : 'mudanças'} em eventos hoje (marcados, alterados ou apagados).` : 'Nenhum evento foi marcado ou mudado hoje.'}</p></div>
+      ${erros7 ? `<div class="adm-cartao alerta"><h3>Atenção</h3><p><b>${erros7}</b> ${erros7 === 1 ? 'tentativa' : 'tentativas'} com código ou senha errados nos últimos 7 dias. <button class="link-inline" data-acao="adm-tipo-hist" data-tipo="alertas">Ver quais</button></p></div>` : ''}
+      ${grupo('nunca').length ? `<div class="adm-cartao"><h3>Ainda não entraram</h3><p class="dica">Mande o link e o código da igreja para eles.</p><div class="nomes">${nomes(grupo('nunca'))}</div></div>` : ''}
+      ${grupo('semaviso').length ? `<div class="adm-cartao"><h3>Entraram, mas não ativaram os avisos</h3><p class="dica">Eles não ficam sabendo quando um evento muda. Peça para abrirem a agenda pelo ícone e ativarem.</p><div class="nomes">${nomes(grupo('semaviso'))}</div></div>` : ''}
+      ${grupo('ok').length ? `<div class="adm-cartao"><h3>Usando a agenda, com avisos</h3><div class="nomes">${nomes(grupo('ok'))}</div></div>` : ''}`;
+  } else if (aba === 'pessoas') {
+    corpo = `<div class="adm-pessoas">${gente.map((p) => `
+      <div class="adm-ficha ${ESTADO[p.estado][0]}">
+        <div class="ficha-cab"><b>${esc(p.nome)}</b>${selo(p)}</div>
+        ${p.primeiro ? `<dl>
+          <dt>Primeira vez</dt><dd>${quandoLongo(p.primeiro)}</dd>
+          <dt>Última vez</dt><dd>${quandoFoi(p.ultimo)}</dd>
+          <dt>Aparelho</dt><dd>${esc(comoEntrou(p.aparelho)) || '—'}</dd>
+          <dt>Ícone instalado</dt><dd>${p.instalou ? 'Sim' : '<span class="nao">Não</span>'}</dd>
+          <dt>Avisos</dt><dd>${p.avisos ? 'Ativos' : '<span class="nao">Desligados</span>'}</dd>
+          <dt>Logins</dt><dd>${p.logins}</dd>
+          <dt>Abriu a agenda</dt><dd>${p.aberturas} ${p.aberturas === 1 ? 'vez' : 'vezes'}</dd>
+          <dt>Eventos</dt><dd>${p.marcou} marcados · ${p.alterou} alterados · ${p.apagou} apagados</dd>
+        </dl>
+        <button class="link-inline" data-acao="adm-filtro" data-nome="${esc(p.nome)}">Ver tudo o que ${esc(p.nome.split(' ').slice(1).join(' '))} fez</button>` : '<p class="dica">Ainda não abriu a agenda nenhuma vez.</p>'}
+      </div>`).join('')}</div>
+      <p class="nota-rodape">Contagens dos últimos 90 dias. "Abriu a agenda" conta no máximo uma vez a cada 30 minutos.</p>`;
+  } else {
+    const tipo = S.adminTipo || 'tudo';
+    const filtrados = S.admin.registros.filter((r) => (!S.adminNome || r.nome === S.adminNome) && (tipo === 'tudo' || infoAcao(r.acao).tipo === tipo));
+    const grupos = {};
+    for (const r of filtrados) (grupos[iso(new Date(r.em))] ||= []).push(r);
+    const linhas = Object.keys(grupos).map((d) => `<div class="dia-grupo"><h3>${d === hoje ? 'Hoje' : d === iso(somaDias(new Date(), -1)) ? 'Ontem' : capital(diaNome(d))}</h3>
+      ${grupos[d].map((r) => { const t = new Date(r.em); const inf = infoAcao(r.acao); const [tit] = (r.detalhe || '').split(' — ');
+        return `<div class="adm-reg"><i class="ponto ${inf.cor}"></i><span class="adm-hora">${t.getHours()}h${p2(t.getMinutes())}</span>
+          <span class="adm-txt"><b>${esc(r.nome || 'Alguém')}</b> ${inf.verbo}${inf.tipo === 'eventos' && tit ? ` <b>“${esc(tit)}”</b>` : ''}
+          ${r.detalhe && r.detalhe.includes(' — ') ? `<small>${esc(r.detalhe.split(' — ').slice(1).join(' — '))}</small>` : ''}
+          <small class="adm-ap">${esc(comoEntrou(r.aparelho))}${r.local ? ' · ' + esc(r.local) : ''}</small></span></div>`; }).join('')}</div>`).join('');
+    const chip = (t, rot) => `<button class="tipo-chip" aria-pressed="${tipo === t}" data-acao="adm-tipo" data-tipo="${t}">${rot}</button>`;
+    corpo = `
       <div class="controles"><label class="filtro chip">${icone('pessoa', 'ic-p')}<select data-adm-nome aria-label="Pessoa">
-        <option value="">Todas as pessoas</option>${lideres.map((l) => `<option ${nomeLider(l) === S.adminNome ? 'selected' : ''}>${esc(nomeLider(l))}</option>`).join('')}</select></label>
-        <label class="filtro chip">${icone('dia', 'ic-p')}<select data-adm-dias aria-label="Período">${[7, 30, 90].map((n) => `<option value="${n}" ${n === (S.adminDias || 30) ? 'selected' : ''}>${n} dias</option>`).join('')}</select></label></div>
-      ${linhasReg ? `<div class="bloco-lista adm-lista">${linhasReg}</div>` : '<div class="vazio placa">Nenhum registro nesse período.</div>'}`}
+        <option value="">Todas as pessoas</option>${gente.map((p) => `<option ${p.nome === S.adminNome ? 'selected' : ''}>${esc(p.nome)}</option>`).join('')}</select></label>
+        <label class="filtro chip">${icone('dia', 'ic-p')}<select data-adm-dias aria-label="Período">${[7, 30, 90].map((n) => `<option value="${n}" ${n === (S.adminDias || 30) ? 'selected' : ''}>Últimos ${n} dias</option>`).join('')}</select></label></div>
+      <div class="tipos">${chip('tudo', 'Tudo')}${chip('entradas', 'Entradas')}${chip('eventos', 'Eventos')}${chip('alertas', 'Alertas')}</div>
+      ${linhas ? `<div class="bloco-lista adm-lista">${linhas}</div>` : '<div class="vazio placa">Nada registrado com esses filtros.</div>'}`;
+  }
+  const tab = (id, rot) => `<button role="tab" aria-selected="${aba === id}" data-acao="adm-aba" data-aba="${id}">${rot}</button>`;
+  return `<section class="revela">
+    <div class="visao-cab"><h1 class="visao-tit">Administrador<small>Quem está usando a agenda e o que foi feito</small></h1></div>
+    <div class="adm-abas" role="tablist">${tab('resumo', 'Resumo')}${tab('pessoas', 'Pessoas')}${tab('historico', 'Histórico')}</div>
+    ${corpo}
     <button class="ver-mais" data-acao="adm-sair">${icone('sair', 'ic-p')}Sair do modo administrador</button>
   </section>`;
 }
+
 function registrosDemo() {
   const agora = Date.now(); const h = 3600e3; const d = 864e5;
   const r = (t, nome, acao, detalhe, aparelho) => ({ em: agora - t, nome, acao, detalhe, aparelho, local: 'Porto Alegre' });
@@ -787,16 +863,31 @@ function registrosDemo() {
     r(3 * h, null, 'Errou o código da igreja', null, 'Android · Chrome'),
     r(5 * h, 'Pastor Heitor', 'Alterou um evento', 'Culto de jovens — sáb, 5/12 às 19h30 · Salão social', 'Android · app instalado'),
     r(5.1 * h, 'Pastor Heitor', 'Ativou as notificações', null, 'Android · app instalado'),
-    r(5.2 * h, 'Pastor Heitor', 'Abriu a agenda', null, 'Android · app instalado'),
+    r(5.2 * h, 'Pastor Heitor', 'Fez login', null, 'Android · app instalado'),
     r(1 * d + 2 * h, 'Apóstolo Alexandro', 'Abriu a agenda', null, 'iPhone · app instalado'),
     r(1 * d + 3 * h, 'Pastora Rita', 'Cancelou um dia de evento', 'Círculo de oração — ter, 8/12', 'Android · app instalado'),
-    r(2 * d, 'Apóstola Vanderleia', 'Marcou um evento', 'Reunião de pastores — seg, 7/12 às 9h · Gabinete pastoral', 'iPhone · app instalado'),
+    r(1 * d + 3.2 * h, 'Pastora Rita', 'Fez login', null, 'Android · app instalado'),
+    r(2 * d, 'Apóstola Vanderleia', 'Marcou um evento', 'Reunião de pastores — seg, 7/12 às 9h · Gabinete pastoral', 'iPhone · Safari'),
+    r(2 * d + .1 * h, 'Apóstola Vanderleia', 'Fez login', null, 'iPhone · Safari'),
     r(3 * d, 'Pastor Odair', 'Apagou um evento', 'Mutirão de limpeza — sáb, 12/12 às 8h · Templo', 'Windows · Chrome'),
+    r(3 * d + .2 * h, 'Pastor Odair', 'Fez login', null, 'Windows · Chrome'),
+    r(4 * d, 'Pastor Nathan', 'Ativou as notificações', null, 'iPhone · app instalado'),
+    r(4 * d + .1 * h, 'Pastor Nathan', 'Fez login', null, 'iPhone · app instalado'),
+    r(4 * d + 2 * h, 'Pastora Lorrana', 'Ativou as notificações', null, 'iPhone · app instalado'),
+    r(4 * d + 2.1 * h, 'Pastora Lorrana', 'Fez login', null, 'iPhone · app instalado'),
+    r(5 * d, 'Apóstolo Alexandro', 'Ativou as notificações', null, 'iPhone · app instalado'),
+    r(5 * d + .1 * h, 'Apóstolo Alexandro', 'Fez login', null, 'iPhone · app instalado'),
+    r(5 * d + 1 * h, 'Pastora Rita', 'Ativou as notificações', null, 'Android · app instalado'),
   ];
-  const pessoas = {};
-  for (const x of registros) if (x.nome && !/^Errou/.test(x.acao)) { const p = pessoas[x.nome] ||= { nome: x.nome, ultimo: 0, total: 0, aparelho: x.aparelho }; p.total++; if (x.em > p.ultimo) { p.ultimo = x.em; p.aparelho = x.aparelho; } }
+  const pessoas = {}; const resumo = {};
+  for (const x of registros) {
+    if (!x.nome) continue;
+    const k = x.nome + '|' + x.acao; const q = resumo[k] ||= { nome: x.nome, acao: x.acao, n: 0, primeiro: x.em, ultimo: x.em, instalado: 0 };
+    q.n++; q.primeiro = Math.min(q.primeiro, x.em); q.ultimo = Math.max(q.ultimo, x.em); if (/app instalado/.test(x.aparelho)) q.instalado = 1;
+    const p = pessoas[x.nome] ||= { nome: x.nome, ultimo: 0, aparelho: x.aparelho }; if (x.em > p.ultimo) { p.ultimo = x.em; p.aparelho = x.aparelho; }
+  }
   const notificacoes = ['Pastor Nathan', 'Pastora Lorrana', 'Pastor Heitor', 'Apóstolo Alexandro', 'Pastora Rita'].map((nome) => ({ nome, n: 1 }));
-  return { registros, pessoas: Object.values(pessoas), notificacoes, lideres: S.lideres };
+  return { registros, pessoas: Object.values(pessoas), resumo: Object.values(resumo), notificacoes, lideres: S.lideres };
 }
 
 // ================= Cliques =================
@@ -814,7 +905,9 @@ $app.addEventListener('click', (e) => {
   else if (a === 'novo') formulario({}, el.dataset.data ? { date: el.dataset.data } : {});
   else if (a === 'trocar') escolherPessoa();
   else if (a === 'adm-aba') { S.adminAba = el.dataset.aba; desenhar(); }
-  else if (a === 'adm-filtro') { S.adminNome = el.dataset.nome; S.adminAba = 'registro'; desenhar(); window.scrollTo({ top: 0 }); }
+  else if (a === 'adm-filtro') { S.adminNome = el.dataset.nome; S.adminTipo = 'tudo'; S.adminAba = 'historico'; desenhar(); window.scrollTo({ top: 0 }); }
+  else if (a === 'adm-tipo') { S.adminTipo = el.dataset.tipo; desenhar(); }
+  else if (a === 'adm-tipo-hist') { S.adminNome = ''; S.adminTipo = el.dataset.tipo; S.adminAba = 'historico'; desenhar(); window.scrollTo({ top: 0 }); }
   else if (a === 'adm-sair') sairAdmin();
   else if (a === 'ativar-push') ativarPush().then(desenhar);
   else if (a === 'fechar-push') { guardar.por('mapv-push-fechado', true); desenhar(); }
@@ -861,7 +954,7 @@ function telaEntrar(temCodigo, erro = '') {
     try {
       if (!temCodigo) await chamar('POST', '/criar-codigo', { codigo });
       S.nome = nome; S.codigo = codigo; guardar.por('mapv-nome', nome); guardar.por('mapv-codigo', codigo);
-      await carregar();
+      S.acabouDeEntrar = true; await carregar(); S.acabouDeEntrar = false;
       await verificarPush(); garantirPessoa();
     } catch (x) { err(x.status === 401 ? 'Código incorreto. Confira com os outros pastores.' : x.message); }
   };

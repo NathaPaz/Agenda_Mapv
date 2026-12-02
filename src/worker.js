@@ -187,7 +187,11 @@ async function api(req, env, url, ctx) {
           (SELECT aparelho FROM registros r2 WHERE r2.nome = r.nome ORDER BY em DESC LIMIT 1) AS aparelho
         FROM registros r WHERE nome IS NOT NULL AND acao NOT LIKE 'Errou%' GROUP BY nome`).all();
       const { results: push } = await env.DB.prepare('SELECT nome, COUNT(*) AS n FROM push_inscricoes GROUP BY nome').all();
-      return json({ registros: results, pessoas: ult, notificacoes: push, lideres: JSON.parse(s.lideres || '[]') });
+      // resumo de tudo o que está guardado (90 dias): por pessoa e por tipo de ação
+      const { results: resumo } = await env.DB.prepare(`SELECT nome, acao, COUNT(*) AS n, MIN(em) AS primeiro, MAX(em) AS ultimo,
+          MAX(CASE WHEN aparelho LIKE '%app instalado%' THEN 1 ELSE 0 END) AS instalado
+        FROM registros WHERE nome IS NOT NULL GROUP BY nome, acao`).all();
+      return json({ registros: results, pessoas: ult, resumo, notificacoes: push, lideres: JSON.parse(s.lideres || '[]') });
     }
     return json({ erro: 'Caminho não encontrado.' }, 404);
   }
@@ -195,8 +199,9 @@ async function api(req, env, url, ctx) {
   if (path === '/tudo' && req.method === 'GET') {
     // "abriu a agenda": no máximo um registro a cada 30 minutos por pessoa e aparelho
     const ap = aparelhoDe(req);
-    const recente = await env.DB.prepare("SELECT 1 FROM registros WHERE nome = ? AND aparelho = ? AND acao = 'Abriu a agenda' AND em > ?").bind(quem, ap, Date.now() - 30 * 60e3).first();
-    if (!recente) registrar(ctx, env, req, quem, 'Abriu a agenda');
+    const recente = await env.DB.prepare("SELECT 1 FROM registros WHERE nome = ? AND aparelho = ? AND acao IN ('Abriu a agenda', 'Fez login') AND em > ?").bind(quem, ap, Date.now() - 30 * 60e3).first();
+    if (req.headers.get('X-Mapv-Login') === '1') registrar(ctx, env, req, quem, 'Fez login');
+    else if (!recente) registrar(ctx, env, req, quem, 'Abriu a agenda');
     const { results } = await env.DB.prepare('SELECT * FROM events ORDER BY date, start').all();
     return json({ eventos: results, espacos: JSON.parse(s.espacos || '[]'), lideres: JSON.parse(s.lideres || '[]'), agora: Date.now() });
   }

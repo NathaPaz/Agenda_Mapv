@@ -1,0 +1,17 @@
+name = "agenda-mapv-igreja"
+main = "src/worker.js"
+compatibility_date = "2025-09-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# O banco é criado automaticamente na primeira publicação; as tabelas, no primeiro acesso.
+[[d1_databases]]
+binding = "DB"
+database_name = "agenda-mapv-igreja"
+
+# Lembretes automáticos (1 hora antes de cada evento e resumo da véspera às 18h)
+[triggers]
+crons = ["*/15 * * * *"]

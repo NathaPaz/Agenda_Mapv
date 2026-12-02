@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Agenda MAPV</title>
+<meta name="description" content="Agenda da igreja MAPV: quando a igreja está ocupada e os eventos da semana, do mês e do ano.">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Agenda MAPV">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="stylesheet" href="/estilo.css">
+</head>
+<body>
+<!-- Lente do Liquid Glass: distorce o que passa por trás do vidro (Chrome/Edge/Android) -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <filter id="lente" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="2" seed="11" result="ruido"/>
+    <feGaussianBlur in="ruido" stdDeviation="3" result="suave"/>
+    <feDisplacementMap in="SourceGraphic" in2="suave" scale="46" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
+
+<div class="fundo" aria-hidden="true">
+  <span class="luz luz-a"></span>
+</div>
+
+<div id="app" aria-live="polite">
+  <div class="carregando"><img src="/logo.png" alt="MAPV" width="120"></div>
+</div>
+
+<div id="aviso" class="aviso" role="status" aria-live="polite"></div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>

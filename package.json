@@ -1,0 +1,14 @@
+{
+  "name": "agenda-mapv-igreja",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "publicar": "wrangler deploy",
+    "previa": "node scripts/previa.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

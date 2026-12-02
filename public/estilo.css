@@ -894,3 +894,36 @@ body { background: linear-gradient(180deg, #0c1a33 0%, #070f1f 40%, #03060d 100%
 .instalar .botao { justify-content: center; }
 .instalar [data-instalar-agora] { margin: 0 0 6px; min-height: 54px; font-size: 17px; }
 .ou-menu { text-align: center; font-size: 14px !important; color: var(--t3) !important; margin: 14px 0 10px !important; }
+
+/* área do administrador */
+.linha-admin { width: 100%; display: flex; align-items: center; gap: 12px; text-align: left; padding: 14px; margin: 0 0 24px; border-radius: 12px; background: var(--sup); box-shadow: inset 0 0 0 .5px var(--fio-s); }
+.linha-admin > .ic:first-child { color: var(--ouro); }
+.linha-admin span { flex: 1; }
+.linha-admin b { display: block; font-size: 15px; font-weight: 600; }
+.linha-admin small { display: block; font-size: 13px; color: var(--t3); }
+.linha-admin > .ic:last-child { color: var(--t3); }
+.adm-abas { display: flex; gap: 4px; padding: 3px; border-radius: 12px; background: var(--sup); box-shadow: inset 0 0 0 .5px var(--fio-s); margin-bottom: 16px; }
+.adm-abas button { flex: 1; height: 38px; border-radius: 10px; font-weight: 600; font-size: 14.5px; color: var(--t2); }
+.adm-abas button[aria-selected="true"] { background: rgba(255,255,255,.1); color: var(--t1); }
+.adm-resumo { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.adm-resumo span { padding: 12px 14px; border-radius: 12px; background: var(--sup); box-shadow: inset 0 0 0 .5px var(--fio-s); font-size: 13.5px; color: var(--t2); }
+.adm-resumo b { display: block; font-size: 22px; color: var(--ouro); font-weight: 700; }
+.adm-pessoa { width: 100%; display: flex; gap: 12px; align-items: center; text-align: left; padding: 12px 16px; }
+.adm-pessoa + .adm-pessoa { border-top: .5px solid var(--fio-s); }
+.adm-nome { flex: 1; min-width: 0; }
+.adm-nome b { display: block; font-size: 15.5px; font-weight: 600; }
+.adm-nome small, .adm-ult small { display: block; font-size: 12.5px; color: var(--t3); }
+.adm-ult { text-align: right; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.adm-ult.nunca { color: var(--t3); }
+.adm-ult .ok { color: #7fd6a0; } .adm-ult .nao { color: #ffb9a8; }
+.adm-lista .dia-grupo { padding: 14px 16px 8px; }
+.adm-reg { display: flex; gap: 12px; padding: 8px 0; font-size: 14.5px; }
+.adm-reg + .adm-reg { border-top: .5px solid var(--fio-s); }
+.adm-hora { flex: none; width: 46px; color: var(--ouro); font-weight: 600; font-variant-numeric: tabular-nums; }
+.adm-txt { min-width: 0; color: var(--t2); }
+.adm-txt b { color: var(--t1); font-weight: 600; }
+.adm-txt small { display: block; font-size: 13px; color: var(--t2); margin-top: 2px; }
+.adm-txt small.adm-ap { color: var(--t3); font-size: 12px; }
+.adm-reg.alerta .adm-hora, .adm-reg.alerta .adm-txt { color: #ffb9a8; }
+.link-adm { display: block; margin: 22px auto 4px; padding: 8px 12px; font-size: 13px; color: var(--t3); text-decoration: underline; text-underline-offset: 3px; }
+.selo-adm { display: flex; align-items: center; gap: 8px; margin: 22px 0 12px; padding: 10px 12px; border-radius: 10px; font-size: 14px; font-weight: 600; color: var(--ouro-claro); background: rgba(216,181,76,.1); box-shadow: inset 0 0 0 .5px rgba(216,181,76,.4); }

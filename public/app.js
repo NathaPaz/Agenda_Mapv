@@ -33,6 +33,7 @@ const S = {
   modo: 'api', codigo: guardar.ler('mapv-codigo', null), nome: guardar.ler('mapv-nome', ''),
   eventos: [], espacos: [], vista: 'inicio', cursor: new Date(), filtro: 'todos', diaLente: hojeIso(),
 };
+S.adminSenha = guardar.ler('mapv-adm', null);
 S.lideres = [
   { titulo: 'Apóstolo', nome: 'Alexandro' }, { titulo: 'Apóstola', nome: 'Vanderleia' },
   ...['Heitor', 'Leandro', 'Lívio', 'Nathan', 'Odair', 'Vagner'].map((nome) => ({ titulo: 'Pastor', nome })),
@@ -109,6 +110,9 @@ const demo = {
 // ================= Comunicação com o servidor =================
 async function chamar(metodo, caminho, corpo) {
   if (S.modo === 'demo') {
+    if (caminho === '/admin/estado') return { temSenha: true };
+    if (caminho === '/admin/entrar' || caminho === '/admin/criar' || caminho === '/admin/verificar') return { ok: true };
+    if (caminho.startsWith('/admin/registros')) return registrosDemo();
     if (caminho === '/eventos' && metodo === 'POST') { const ev = { ...corpo, id: 'n' + Date.now().toString(36), created_by: S.nome || 'Você', updated_by: S.nome || 'Você', updated_at: Date.now() }; S.eventos.push(ev); demo.salvar(); return ev; }
     const m = caminho.match(/^\/eventos\/(.+)$/);
     if (m && metodo === 'PUT') { const i = S.eventos.findIndex((e) => e.id === m[1]); S.eventos[i] = { ...S.eventos[i], ...corpo, updated_by: S.nome || 'Você', updated_at: Date.now() }; demo.salvar(); return S.eventos[i]; }
@@ -119,7 +123,7 @@ async function chamar(metodo, caminho, corpo) {
   }
   const r = await fetch('/api' + caminho, {
     method: metodo,
-    headers: { 'Content-Type': 'application/json', 'X-Mapv-Codigo': S.codigo || '', 'X-Mapv-Nome': encodeURIComponent(S.nome || '') },
+    headers: { 'Content-Type': 'application/json', 'X-Mapv-Codigo': S.codigo || '', 'X-Mapv-Nome': encodeURIComponent(S.nome || ''), 'X-Mapv-Modo': instalado() ? 'app' : 'navegador', ...(S.adminSenha ? { 'X-Mapv-Admin': S.adminSenha } : {}) },
     body: corpo ? JSON.stringify(corpo) : undefined,
   });
   const dados = await r.json().catch(() => ({}));
@@ -295,7 +299,8 @@ function vistaAno() {
 
 // ================= Desenho =================
 function desenhar() {
-  const v = { inicio: vistaInicio, mes: vistaMes, ano: vistaAno }[S.vista] || vistaInicio;
+  if (S.vista === 'admin' && !S.adminSenha) S.vista = 'inicio';
+  const v = { inicio: vistaInicio, mes: vistaMes, ano: vistaAno, admin: vistaAdmin }[S.vista] || vistaInicio;
   const rolar = window.scrollY;
   $app.innerHTML = `<div class="pagina">${topo()}<main>${v()}</main></div>${doca()}`;
   return rolar;
@@ -475,22 +480,34 @@ function verDia(data) {
 
 // ---------- Ajustes ----------
 function ajustes() {
+  const adm = !!S.adminSenha;
   const linhas = () => S.espacos.map((e, i) => `<div class="esp-linha"><input class="entrada" data-i="${i}" value="${esc(e.nome)}" aria-label="Nome do espaço" maxlength="40"><button type="button" class="botao-redondo" data-tirar="${i}" aria-label="Remover ${esc(e.nome)}">${icone('apagar', 'ic-p')}</button></div>`).join('');
-  abrirFolha(`
-    <div class="painel-cab"><h2>Ajustes</h2><button class="botao-redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
-    ${blocoPushAjustes()}
-    <span class="rotulo" style="margin-top:22px">Líderes que podem marcar</span>
+  const blocoAdm = adm ? `
+    <div class="selo-adm">${icone('chave', 'ic-p')}Você está como administrador neste aparelho</div>
+    <button type="button" class="linha-admin" data-registro>${icone('agora', 'ic-p')}<span><b>Registro de acessos</b><small>Quem entrou e o que foi feito</small></span>${icone('depois', 'ic-p')}</button>
+    <span class="rotulo">Líderes que podem marcar</span>
     <div data-lids>${S.lideres.map(linhaLider).join('')}</div>
     <div class="acoes" style="margin:6px 0 26px"><button type="button" class="botao botao-vidro" data-add-lider>${icone('mais', 'ic-p')}&nbsp;Adicionar líder</button></div>
     <span class="rotulo">Espaços da igreja</span>
     <p class="nota-rodape" style="margin:-2px 4px 12px">O primeiro da lista é o que aparece na frase da tela inicial.</p>
     <div data-esps>${linhas()}</div>
-    <div class="acoes" style="margin:6px 0 26px"><button type="button" class="botao botao-vidro" data-add>${icone('mais', 'ic-p')}&nbsp;Adicionar espaço</button></div>
-    <div class="acoes">${S.modo === 'api' ? `<button type="button" class="botao botao-vidro esq" data-sair>${icone('sair', 'ic-p')}&nbsp;Sair deste aparelho</button>` : '<span class="esq"></span>'}
-      <button type="button" class="botao botao-ouro" data-salvar>Salvar<span class="bolha">${icone('marcar', 'ic-p')}</span></button></div>
-    ${S.modo === 'demo' ? '<p class="nota-rodape">Prévia: os eventos ficam só neste aparelho. Publicado no Cloudflare, a agenda é a mesma para todos os pastores.</p>' : ''}`, (p) => {
-    let lista = S.espacos.map((e) => ({ ...e }));
+    <div class="acoes" style="margin:6px 0 20px"><button type="button" class="botao botao-vidro" data-add>${icone('mais', 'ic-p')}&nbsp;Adicionar espaço</button></div>
+    <button type="button" class="botao botao-ouro botao-largo" data-salvar>Salvar líderes e espaços</button>
+    <button type="button" class="botao botao-vidro botao-largo" data-sair-adm>${icone('sair', 'ic-p')}&nbsp;Sair do modo administrador</button>` : '';
+  abrirFolha(`
+    <div class="painel-cab"><h2>Ajustes</h2><button class="botao-redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
+    ${blocoPushAjustes()}
+    ${blocoAdm}
+    ${S.modo === 'api' ? `<button type="button" class="botao botao-vidro botao-largo" data-sair style="margin-top:${adm ? 8 : 20}px">${icone('sair', 'ic-p')}&nbsp;Sair deste aparelho</button>` : ''}
+    ${adm ? '' : '<button type="button" class="link-adm" data-admin>Entrar como administrador</button>'}
+    ${S.modo === 'demo' ? '<p class="nota-rodape">Prévia: os eventos ficam só neste aparelho. Publicado no Cloudflare, a agenda é a mesma para todos.</p>' : ''}`, (p) => {
     p.querySelector('[data-push]')?.addEventListener('click', async () => { await ativarPush(); fecharFolha(); desenhar(); });
+    p.querySelector('[data-admin]')?.addEventListener('click', () => { fecharFolha(true); entrarAdmin(); });
+    p.querySelector('[data-sair]')?.addEventListener('click', () => { guardar.tirar('mapv-codigo'); guardar.tirar('mapv-adm'); S.adminSenha = null; S.codigo = null; fecharFolha(); telaEntrar(true); });
+    if (!adm) return;
+    p.querySelector('[data-registro]').onclick = async () => { fecharFolha(true); try { S.adminAba = 'pessoas'; await carregarAdmin(); irPara('admin'); } catch (e) { avisar(e.message); } };
+    p.querySelector('[data-sair-adm]').onclick = () => { sairAdmin(); fecharFolha(); };
+    let lista = S.espacos.map((e) => ({ ...e }));
     const lids = p.querySelector('[data-lids]');
     lids.addEventListener('click', (e) => { const b = e.target.closest('[data-tirar-lider]'); if (b) b.closest('.esp-linha').remove(); });
     p.querySelector('[data-add-lider]').onclick = () => { lids.insertAdjacentHTML('beforeend', linhaLider({ titulo: 'Pastor', nome: '' })); lids.lastElementChild.querySelector('input').focus(); };
@@ -509,7 +526,6 @@ function ajustes() {
       box.insertAdjacentHTML('beforeend', `<div class="esp-linha"><input class="entrada" data-i="${lista.length - 1}" placeholder="Novo espaço" aria-label="Nome do espaço" maxlength="40"><button type="button" class="botao-redondo" data-tirar="${lista.length - 1}" aria-label="Remover">${icone('apagar', 'ic-p')}</button></div>`);
       ligar(); box.lastElementChild.querySelector('input').focus();
     };
-    p.querySelector('[data-sair]')?.addEventListener('click', () => { guardar.tirar('mapv-codigo'); S.codigo = null; fecharFolha(); telaEntrar(true); });
     p.querySelector('[data-salvar]').onclick = async () => {
       lista = lista.map((e) => ({ ...e, nome: e.nome.trim() })).filter((e) => e.nome);
       if (!lista.length) return avisar('Deixe pelo menos um espaço');
@@ -518,12 +534,12 @@ function ajustes() {
       try {
         const r = await chamar('PUT', '/espacos', { espacos: lista }); S.espacos = r.espacos;
         const r2 = await chamar('PUT', '/lideres', { lideres: novosLids }); S.lideres = r2.lideres;
-        fecharFolha(); desenhar(); avisar('Ajustes salvos');
-      }
-      catch (e) { avisar(e.message); }
+        fecharFolha(); desenhar(); avisar('Líderes e espaços salvos');
+      } catch (e) { if (e.status === 403) sairAdmin(); avisar(e.message); }
     };
   });
 }
+function sairAdmin() { S.adminSenha = null; S.admin = null; S.adminNome = ''; guardar.tirar('mapv-adm'); if (S.vista === 'admin') irPara('inicio'); else desenhar(); avisar('Saiu do modo administrador'); }
 
 // ================= Notificações =================
 const ehIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -668,8 +684,109 @@ function exigirPush() {
 }
 if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', (e) => { if (e.data?.tipo === 'atualizar' && S.modo === 'api') carregar().catch(() => {}); });
 
+// ================= Área do administrador =================
+async function entrarAdmin() {
+  let temSenha = true;
+  try { temSenha = (await chamar('GET', '/admin/estado')).temSenha; } catch (e) { return avisar(e.message); }
+  abrirFolha(`
+    <div class="painel-cab"><span class="det-ic">${icone('chave')}</span><h2>${temSenha ? 'Entrar como administrador' : 'Criar senha do administrador'}</h2><button class="botao-redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
+    <p class="push-txt">${temSenha ? 'Digite a senha do administrador.' : 'Ainda não existe senha. Quem criar agora será o administrador. Guarde bem: ela não é o código da igreja.'}</p>
+    <form novalidate>
+      <label class="campo"><span>Senha do administrador</span><input class="entrada" name="senha" type="password" autocomplete="${temSenha ? 'current-password' : 'new-password'}" minlength="6" required autofocus></label>
+      ${temSenha ? '' : '<label class="campo"><span>Repita a senha</span><input class="entrada" name="senha2" type="password" autocomplete="new-password" required></label>'}
+      <p class="erro"></p>
+      <button class="botao botao-ouro botao-largo" type="submit">${temSenha ? 'Entrar' : 'Criar senha e entrar'}</button>
+    </form>`, (p) => {
+    const f = p.querySelector('form'); const err = (t) => { f.querySelector('.erro').textContent = t; };
+    f.onsubmit = async (e) => {
+      e.preventDefault();
+      const senha = f.senha.value;
+      if (senha.length < 6) return err('A senha precisa ter pelo menos 6 caracteres.');
+      if (!temSenha && senha !== f.senha2.value) return err('As duas senhas não são iguais.');
+      try {
+        if (!temSenha) await chamar('POST', '/admin/criar', { senha });
+        S.adminSenha = senha;
+        await chamar('POST', '/admin/entrar');
+        guardar.por('mapv-adm', senha);
+        fecharFolha(true); S.adminAba = 'pessoas'; await carregarAdmin(); irPara('admin'); avisar('Você entrou como administrador');
+      } catch (x) { S.adminSenha = null; err(x.message); }
+    };
+  });
+}
+async function carregarAdmin() { S.admin = await chamar('GET', '/admin/registros?dias=' + (S.adminDias || 30)); }
+const quandoFoi = (ms) => {
+  if (!ms) return 'nunca';
+  const d = new Date(ms); const dia = iso(d); const h = `${d.getHours()}h${p2(d.getMinutes())}`;
+  if (dia === hojeIso()) return `hoje, ${h}`;
+  if (dia === iso(somaDias(new Date(), -1))) return `ontem, ${h}`;
+  const n = Math.round((deIso(hojeIso()) - deIso(dia)) / 864e5);
+  return n < 7 ? `${DIAS[d.getDay()]}, ${h}` : `${d.getDate()}/${d.getMonth() + 1}, ${h}`;
+};
+function vistaAdmin() {
+  if (!S.admin) return '<section><p class="push-txt">Carregando…</p></section>';
+  const { registros, pessoas, notificacoes } = S.admin;
+  const lideres = S.admin.lideres?.length ? S.admin.lideres : S.lideres;
+  const porNome = Object.fromEntries(pessoas.map((x) => [x.nome, x]));
+  const notif = Object.fromEntries(notificacoes.map((x) => [x.nome, x.n]));
+  const linhasPessoas = lideres.map((l) => {
+    const n = nomeLider(l); const x = porNome[n];
+    return `<button class="adm-pessoa" data-acao="adm-filtro" data-nome="${esc(n)}">
+      <span class="adm-nome"><b>${esc(n)}</b><small>${x ? esc(x.aparelho || '') : 'Ainda não entrou na agenda'}</small></span>
+      <span class="adm-ult${x ? '' : ' nunca'}">${quandoFoi(x?.ultimo)}<small>${notif[n] ? '<span class="ok">Avisos ativos</span>' : '<span class="nao">Sem avisos</span>'}</small></span>
+    </button>`;
+  }).join('');
+  const nunca = lideres.filter((l) => !porNome[nomeLider(l)]).length;
+  const semAviso = lideres.filter((l) => !notif[nomeLider(l)]).length;
+  const filtrados = registros.filter((r) => !S.adminNome || r.nome === S.adminNome);
+  const grupos = {};
+  for (const r of filtrados) (grupos[iso(new Date(r.em))] ||= []).push(r);
+  const linhasReg = Object.keys(grupos).map((d) => `<div class="dia-grupo"><h3>${diaRelativo(d) === 'Hoje' ? 'Hoje' : capital(diaNome(d))}</h3>
+    ${grupos[d].map((r) => { const t = new Date(r.em); const alerta = /^Errou/.test(r.acao);
+      return `<div class="adm-reg${alerta ? ' alerta' : ''}"><span class="adm-hora">${t.getHours()}h${p2(t.getMinutes())}</span><span class="adm-txt"><b>${esc(r.nome || 'Alguém')}</b> ${esc(r.acao.charAt(0).toLowerCase() + r.acao.slice(1))}${r.detalhe ? `<small>${esc(r.detalhe)}</small>` : ''}<small class="adm-ap">${esc(r.aparelho || '')}${r.local ? ' · ' + esc(r.local) : ''}</small></span></div>`; }).join('')}</div>`).join('');
+  const aba = S.adminAba || 'pessoas';
+  return `<section class="revela">
+    <div class="visao-cab"><h1 class="visao-tit">Administrador<small>Registro dos últimos ${S.adminDias || 30} dias</small></h1></div>
+    <div class="adm-abas" role="tablist">
+      <button role="tab" aria-selected="${aba === 'pessoas'}" data-acao="adm-aba" data-aba="pessoas">Pessoas</button>
+      <button role="tab" aria-selected="${aba === 'registro'}" data-acao="adm-aba" data-aba="registro">Registro</button>
+    </div>
+    ${aba === 'pessoas' ? `
+      <div class="adm-resumo"><span><b>${lideres.length - nunca}</b> de ${lideres.length} já entraram</span><span><b>${lideres.length - semAviso}</b> com avisos ativos</span></div>
+      <div class="bloco-lista">${linhasPessoas}</div>
+      <p class="nota-rodape">Toque numa pessoa para ver o que ela fez.</p>` : `
+      <div class="controles"><label class="filtro chip">${icone('pessoa', 'ic-p')}<select data-adm-nome aria-label="Pessoa">
+        <option value="">Todas as pessoas</option>${lideres.map((l) => `<option ${nomeLider(l) === S.adminNome ? 'selected' : ''}>${esc(nomeLider(l))}</option>`).join('')}</select></label>
+        <label class="filtro chip">${icone('dia', 'ic-p')}<select data-adm-dias aria-label="Período">${[7, 30, 90].map((n) => `<option value="${n}" ${n === (S.adminDias || 30) ? 'selected' : ''}>${n} dias</option>`).join('')}</select></label></div>
+      ${linhasReg ? `<div class="bloco-lista adm-lista">${linhasReg}</div>` : '<div class="vazio placa">Nenhum registro nesse período.</div>'}`}
+    <button class="ver-mais" data-acao="adm-sair">${icone('sair', 'ic-p')}Sair do modo administrador</button>
+  </section>`;
+}
+function registrosDemo() {
+  const agora = Date.now(); const h = 3600e3; const d = 864e5;
+  const r = (t, nome, acao, detalhe, aparelho) => ({ em: agora - t, nome, acao, detalhe, aparelho, local: 'Porto Alegre' });
+  const registros = [
+    r(.2 * h, 'Pastor Nathan', 'Abriu a agenda', null, 'iPhone · app instalado'),
+    r(1.1 * h, 'Pastora Lorrana', 'Marcou um evento', 'Ensaio do casamento — sex, 4/12 às 18h30 · Templo', 'iPhone · app instalado'),
+    r(1.2 * h, 'Pastora Lorrana', 'Abriu a agenda', null, 'iPhone · app instalado'),
+    r(3 * h, null, 'Errou o código da igreja', null, 'Android · Chrome'),
+    r(5 * h, 'Pastor Heitor', 'Alterou um evento', 'Culto de jovens — sáb, 5/12 às 19h30 · Salão social', 'Android · app instalado'),
+    r(5.1 * h, 'Pastor Heitor', 'Ativou as notificações', null, 'Android · app instalado'),
+    r(5.2 * h, 'Pastor Heitor', 'Abriu a agenda', null, 'Android · app instalado'),
+    r(1 * d + 2 * h, 'Apóstolo Alexandro', 'Abriu a agenda', null, 'iPhone · app instalado'),
+    r(1 * d + 3 * h, 'Pastora Rita', 'Cancelou um dia de evento', 'Círculo de oração — ter, 8/12', 'Android · app instalado'),
+    r(2 * d, 'Apóstola Vanderleia', 'Marcou um evento', 'Reunião de pastores — seg, 7/12 às 9h · Gabinete pastoral', 'iPhone · app instalado'),
+    r(3 * d, 'Pastor Odair', 'Apagou um evento', 'Mutirão de limpeza — sáb, 12/12 às 8h · Templo', 'Windows · Chrome'),
+  ];
+  const pessoas = {};
+  for (const x of registros) if (x.nome && !/^Errou/.test(x.acao)) { const p = pessoas[x.nome] ||= { nome: x.nome, ultimo: 0, total: 0, aparelho: x.aparelho }; p.total++; if (x.em > p.ultimo) { p.ultimo = x.em; p.aparelho = x.aparelho; } }
+  const notificacoes = ['Pastor Nathan', 'Pastora Lorrana', 'Pastor Heitor', 'Apóstolo Alexandro', 'Pastora Rita'].map((nome) => ({ nome, n: 1 }));
+  return { registros, pessoas: Object.values(pessoas), notificacoes, lideres: S.lideres };
+}
+
 // ================= Cliques =================
-$app.addEventListener('change', (e) => {
+$app.addEventListener('change', async (e) => {
+  if (e.target.matches('[data-adm-nome]')) { S.adminNome = e.target.value; desenhar(); return; }
+  if (e.target.matches('[data-adm-dias]')) { S.adminDias = +e.target.value; try { await carregarAdmin(); } catch (x) { avisar(x.message); } desenhar(); return; }
   if (!e.target.matches('[data-filtro]')) return;
   S.filtro = e.target.value; const y = window.scrollY; desenhar();
   $app.querySelector('main > section')?.classList.remove('revela'); window.scrollTo({ top: y });
@@ -680,6 +797,9 @@ $app.addEventListener('click', (e) => {
   if (a === 'vista') { e.preventDefault(); if (el.dataset.hoje) S.cursor = new Date(); if (S.vista !== el.dataset.v) irPara(el.dataset.v); else window.scrollTo({ top: 0, behavior: 'smooth' }); }
   else if (a === 'novo') formulario({}, el.dataset.data ? { date: el.dataset.data } : {});
   else if (a === 'trocar') escolherPessoa();
+  else if (a === 'adm-aba') { S.adminAba = el.dataset.aba; desenhar(); }
+  else if (a === 'adm-filtro') { S.adminNome = el.dataset.nome; S.adminAba = 'registro'; desenhar(); window.scrollTo({ top: 0 }); }
+  else if (a === 'adm-sair') sairAdmin();
   else if (a === 'ativar-push') ativarPush().then(desenhar);
   else if (a === 'fechar-push') { guardar.por('mapv-push-fechado', true); desenhar(); }
   else if (a === 'novo-grade') {
@@ -758,6 +878,7 @@ async function iniciar() {
   if (precisaInstalar()) return telaInstalar();
   if (saude.lideres?.length) S.lideres = saude.lideres;
   if (!saude.temCodigo || !S.codigo) return telaEntrar(saude.temCodigo);
+  if (S.adminSenha) chamar('GET', '/admin/verificar').catch((e) => { if (e.status === 403) { S.adminSenha = null; guardar.tirar('mapv-adm'); } });
   try { await carregar(); await verificarPush(); desenhar(); garantirPessoa(); } catch (e) { if (e.status === 401) telaEntrar(true, 'O código mudou. Entre de novo.'); else { avisar(e.message); const c = guardar.ler('mapv-cache', null); if (c) { S.eventos = c.eventos; S.espacos = c.espacos; desenhar(); } } }
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }

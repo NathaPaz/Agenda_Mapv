@@ -29,6 +29,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
   `CREATE TABLE IF NOT EXISTS push_inscricoes (endpoint TEXT PRIMARY KEY, p256dh TEXT NOT NULL, auth TEXT NOT NULL, nome TEXT, mudancas INTEGER NOT NULL DEFAULT 1, lembretes INTEGER NOT NULL DEFAULT 1, criado INTEGER)`,
   `CREATE TABLE IF NOT EXISTS avisos_enviados (chave TEXT PRIMARY KEY, em INTEGER)`,
+  `CREATE TABLE IF NOT EXISTS registros (id INTEGER PRIMARY KEY AUTOINCREMENT, em INTEGER NOT NULL, nome TEXT, acao TEXT NOT NULL, detalhe TEXT, aparelho TEXT, local TEXT)`,
+  `CREATE INDEX IF NOT EXISTS idx_registros_em ON registros(em)`,
 ];
 
 let pronto = null;
@@ -108,6 +110,32 @@ async function lembretes(env) {
     }
   }
   await env.DB.prepare('DELETE FROM avisos_enviados WHERE em < ?').bind(Date.now() - 4 * 864e5).run();
+  await env.DB.prepare('DELETE FROM registros WHERE em < ?').bind(Date.now() - 90 * 864e5).run(); // guarda 90 dias
+}
+
+// ---------- registro de acessos (área do administrador) ----------
+function aparelhoDe(req) {
+  const ua = req.headers.get('User-Agent') || '';
+  const so = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Outro';
+  const nav = /Instagram/.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB/.test(ua) ? 'Facebook' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /CriOS|Chrome\//.test(ua) && !/Edg/.test(ua) ? 'Chrome' : /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Safari/.test(ua) ? 'Safari' : 'Navegador';
+  const modo = req.headers.get('X-Mapv-Modo') === 'app' ? 'app instalado' : nav;
+  return `${so} · ${modo}`;
+}
+const localDe = (req) => req.cf?.city || null;
+function registrar(ctx, env, req, nome, acao, detalhe = null) {
+  ctx.waitUntil(env.DB.prepare('INSERT INTO registros (em, nome, acao, detalhe, aparelho, local) VALUES (?, ?, ?, ?, ?, ?)')
+    .bind(Date.now(), nome || null, acao, detalhe, aparelhoDe(req), localDe(req)).run().catch((e) => console.log(e)));
+}
+async function hashSenha(senha) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('mapv-adm:' + senha));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function ehAdmin(env, req, s) {
+  const dada = req.headers.get('X-Mapv-Admin') || '';
+  if (!dada) return false;
+  if (env.ADMIN_SENHA) return dada === env.ADMIN_SENHA;
+  return !!s.admin_senha && (await hashSenha(dada)) === s.admin_senha;
 }
 
 async function api(req, env, url, ctx) {
@@ -124,14 +152,51 @@ async function api(req, env, url, ctx) {
     const { codigo: novo } = await req.json().catch(() => ({}));
     if (!novo || String(novo).trim().length < 4) return json({ erro: 'Use pelo menos 4 caracteres.' }, 400);
     await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('codigo', ?)").bind(String(novo).trim()).run();
+    registrar(ctx, env, req, decodeURIComponent(req.headers.get('X-Mapv-Nome') || '') || null, 'Criou o código da igreja');
     return json({ ok: true });
   }
 
-  if (!codigo || req.headers.get('X-Mapv-Codigo') !== codigo) return json({ erro: 'Código de acesso incorreto.' }, 401);
   const quem = decodeURIComponent(req.headers.get('X-Mapv-Nome') || '').slice(0, 60) || 'Pastor';
+  if (!codigo || req.headers.get('X-Mapv-Codigo') !== codigo) {
+    if (codigo && req.headers.get('X-Mapv-Codigo')) registrar(ctx, env, req, req.headers.get('X-Mapv-Nome') ? quem : null, 'Errou o código da igreja');
+    return json({ erro: 'Código de acesso incorreto.' }, 401);
+  }
   const body = ['POST', 'PUT'].includes(req.method) ? await req.json().catch(() => ({})) : null;
 
+  // ---------- administrador ----------
+  if (path.startsWith('/admin/')) {
+    const pessoa = req.headers.get('X-Mapv-Nome') ? quem : null;
+    const senhaGuardada = s.admin_senha || null;
+    if (path === '/admin/estado') return json({ temSenha: !!(env.ADMIN_SENHA || senhaGuardada) });
+    if (path === '/admin/criar' && req.method === 'POST') {
+      if (env.ADMIN_SENHA || senhaGuardada) return json({ erro: 'A senha do administrador já foi criada.' }, 409);
+      if (!body?.senha || String(body.senha).length < 6) return json({ erro: 'Use pelo menos 6 caracteres.' }, 400);
+      await env.DB.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('admin_senha', ?)").bind(await hashSenha(String(body.senha))).run();
+      registrar(ctx, env, req, pessoa, 'Criou a senha do administrador');
+      return json({ ok: true });
+    }
+    const dada = req.headers.get('X-Mapv-Admin') || '';
+    const ok = await ehAdmin(env, req, s);
+    if (!ok) { if (dada) registrar(ctx, env, req, pessoa, 'Errou a senha do administrador'); return json({ erro: 'Senha do administrador incorreta.' }, 403); }
+    if (path === '/admin/verificar') return json({ ok: true });
+    if (path === '/admin/entrar') { registrar(ctx, env, req, pessoa, 'Entrou na área do administrador'); return json({ ok: true }); }
+    if (path === '/admin/registros') {
+      const dias = Math.min(90, Math.max(1, +url.searchParams.get('dias') || 30));
+      const { results } = await env.DB.prepare('SELECT em, nome, acao, detalhe, aparelho, local FROM registros WHERE em >= ? ORDER BY em DESC LIMIT 1500').bind(Date.now() - dias * 864e5).all();
+      const { results: ult } = await env.DB.prepare(`SELECT nome, MAX(em) AS ultimo, COUNT(*) AS total,
+          (SELECT aparelho FROM registros r2 WHERE r2.nome = r.nome ORDER BY em DESC LIMIT 1) AS aparelho
+        FROM registros r WHERE nome IS NOT NULL AND acao NOT LIKE 'Errou%' GROUP BY nome`).all();
+      const { results: push } = await env.DB.prepare('SELECT nome, COUNT(*) AS n FROM push_inscricoes GROUP BY nome').all();
+      return json({ registros: results, pessoas: ult, notificacoes: push, lideres: JSON.parse(s.lideres || '[]') });
+    }
+    return json({ erro: 'Caminho não encontrado.' }, 404);
+  }
+
   if (path === '/tudo' && req.method === 'GET') {
+    // "abriu a agenda": no máximo um registro a cada 30 minutos por pessoa e aparelho
+    const ap = aparelhoDe(req);
+    const recente = await env.DB.prepare("SELECT 1 FROM registros WHERE nome = ? AND aparelho = ? AND acao = 'Abriu a agenda' AND em > ?").bind(quem, ap, Date.now() - 30 * 60e3).first();
+    if (!recente) registrar(ctx, env, req, quem, 'Abriu a agenda');
     const { results } = await env.DB.prepare('SELECT * FROM events ORDER BY date, start').all();
     return json({ eventos: results, espacos: JSON.parse(s.espacos || '[]'), lideres: JSON.parse(s.lideres || '[]'), agora: Date.now() });
   }
@@ -144,6 +209,7 @@ async function api(req, env, url, ctx) {
     await env.DB.prepare(`INSERT INTO push_inscricoes (endpoint, p256dh, auth, nome, mudancas, lembretes, criado) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, nome = excluded.nome, mudancas = excluded.mudancas, lembretes = excluded.lembretes`)
       .bind(i.endpoint, i.keys.p256dh, i.keys.auth, quem, body.mudancas === false ? 0 : 1, body.lembretes === false ? 0 : 1, Date.now()).run();
+    if (!(await env.DB.prepare("SELECT 1 FROM registros WHERE nome = ? AND acao = 'Ativou as notificações' AND aparelho = ?").bind(quem, aparelhoDe(req)).first())) registrar(ctx, env, req, quem, 'Ativou as notificações');
     return json({ ok: true });
   }
   if (path === '/push/remover' && req.method === 'POST') {
@@ -157,6 +223,9 @@ async function api(req, env, url, ctx) {
     return n ? json({ ok: true }) : json({ erro: 'O aviso de teste não foi entregue.' }, 502);
   }
 
+  if ((path === '/espacos' || path === '/lideres') && req.method === 'PUT' && !(await ehAdmin(env, req, s))) {
+    return json({ erro: 'Só o administrador pode mudar líderes e espaços.' }, 403);
+  }
   if (path === '/espacos' && req.method === 'PUT') {
     const lista = (Array.isArray(body?.espacos) ? body.espacos : [])
       .filter((e) => e && e.id && e.nome).slice(0, 20)
@@ -172,6 +241,7 @@ async function api(req, env, url, ctx) {
       .map((l) => ({ titulo: String(l.titulo).slice(0, 20), nome: String(l.nome).trim().slice(0, 40) }));
     if (!lista.length) return json({ erro: 'Deixe pelo menos um líder.' }, 400);
     await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('lideres', ?)").bind(JSON.stringify(lista)).run();
+    registrar(ctx, env, req, quem, 'Mudou a lista de líderes ou espaços');
     return json({ lideres: lista });
   }
 
@@ -184,6 +254,7 @@ async function api(req, env, url, ctx) {
     await env.DB.prepare(`INSERT INTO events (${cols.map(col).join(',')}) VALUES (${cols.map(() => '?').join(',')})`)
       .bind(...cols.map((c) => ev[c] ?? null)).run();
     const criado = await env.DB.prepare('SELECT * FROM events WHERE id = ?').bind(ev.id).first();
+    registrar(ctx, env, req, quem, 'Marcou um evento', `${criado.title} — ${await resumoEvento(env, criado)}`);
     avisar(ctx, env, { titulo: `Novo evento: ${criado.title}`, corpo: `${await resumoEvento(env, criado)}\nMarcado por ${quem}`, url: '/#inicio' }, quem);
     return json(criado, 201);
   }
@@ -199,6 +270,7 @@ async function api(req, env, url, ctx) {
       .bind(...cols.map((c) => ev[c] ?? null), m[1]).run();
     const novo = await env.DB.prepare('SELECT * FROM events WHERE id = ?').bind(m[1]).first();
     const pulados = (novo.skips || '').split(',').filter((d) => d && !(antes.skips || '').split(',').includes(d));
+    registrar(ctx, env, req, quem, pulados.length ? 'Cancelou um dia de evento' : 'Alterou um evento', pulados.length ? `${novo.title} — ${dataCurta(pulados[0])}` : `${novo.title} — ${await resumoEvento(env, novo)}`);
     if (pulados.length) avisar(ctx, env, { titulo: `Cancelado em ${dataCurta(pulados[0])}: ${novo.title}`, corpo: `Só nesse dia; as outras datas continuam.\nCancelado por ${quem}`, url: '/#inicio' }, quem);
     else avisar(ctx, env, { titulo: `Evento alterado: ${novo.title}`, corpo: `${await resumoEvento(env, novo)}\nAlterado por ${quem}`, url: '/#inicio' }, quem);
     return json(novo);
@@ -206,6 +278,7 @@ async function api(req, env, url, ctx) {
   if (m && req.method === 'DELETE') {
     const antes = await env.DB.prepare('SELECT * FROM events WHERE id = ?').bind(m[1]).first();
     await env.DB.prepare('DELETE FROM events WHERE id = ?').bind(m[1]).run();
+    if (antes) registrar(ctx, env, req, quem, 'Apagou um evento', `${antes.title} — ${await resumoEvento(env, antes)}`);
     if (antes) avisar(ctx, env, { titulo: `Evento apagado: ${antes.title}`, corpo: `${await resumoEvento(env, antes)}\nApagado por ${quem}`, url: '/#inicio' }, quem);
     return json({ ok: true });
   }

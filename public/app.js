@@ -80,13 +80,11 @@ function dadosDemo() {
   return {
     espacos: [{ id: 'templo', nome: 'Templo' }, { id: 'salao', nome: 'Salão social' }, { id: 'kids', nome: 'Sala das crianças' }, { id: 'gabinete', nome: 'Gabinete pastoral' }],
     eventos: [
-      ev({ created_by: 'Apóstolo Alexandro', updated_by: 'Apóstolo Alexandro', title: 'Culto da família', type: 'culto', date: desde(-14), start: '18:00', end: '20:30', recur: 'weekly', leader: 'Apóstolo Alexandro e Apóstola Vanderleia' }),
       ev({ created_by: 'Pastora Rosane', updated_by: 'Pastora Rosane', title: 'Escola bíblica', type: 'estudo', date: desde(-14), start: '09:30', end: '11:00', recur: 'weekly', space: 'salao' }),
       ev({ title: 'Ministério infantil', type: 'criancas', date: desde(-14), start: '18:00', end: '20:00', recur: 'weekly', space: 'kids' }),
       ev({ created_by: 'Apóstola Vanderleia', updated_by: 'Apóstola Vanderleia', title: 'Reunião de pastores', type: 'reuniao', date: desde(-13), start: '09:00', end: '10:30', recur: 'biweekly', space: 'gabinete' }),
       ev({ title: 'Círculo de oração', type: 'oracao', date: desde(-12), start: '19:30', end: '21:00', recur: 'weekly', leader: 'Pastora Lorrana' }),
       ev({ title: 'Célula Partenon', type: 'celula', date: desde(-11), start: '20:00', end: '21:30', recur: 'biweekly', space: 'fora', notes: 'Casa da irmã Rute' }),
-      ev({ title: 'Culto de ensino', type: 'estudo', date: desde(-10), start: '19:30', end: '21:30', recur: 'weekly' }),
       ev({ created_by: 'Pastor Leandro', updated_by: 'Pastora Monique', title: 'Ensaio do louvor', type: 'louvor', date: desde(-9), start: '19:30', end: '22:00', recur: 'weekly', leader: 'Ministério de louvor' }),
       ev({ created_by: 'Pastor Heitor', updated_by: 'Pastor Heitor', title: 'Culto de jovens', type: 'jovens', date: desde(-8), start: '19:30', end: '22:00', recur: 'biweekly', space: 'salao' }),
       ev({ created_by: 'Pastor Odair', updated_by: 'Pastor Odair', title: 'Limpeza do templo', type: 'manutencao', date: desde(6), start: '08:00', end: '12:00', recur: 'monthly' }),
@@ -103,8 +101,8 @@ function dadosDemo() {
   };
 }
 const demo = {
-  carregar() { const x = guardar.ler('mapv-demo-v3', null); return x || dadosDemo(); },
-  salvar() { guardar.por('mapv-demo-v3', { eventos: S.eventos, espacos: S.espacos, lideres: S.lideres }); },
+  carregar() { const x = guardar.ler('mapv-demo-v4', null); return x || dadosDemo(); },
+  salvar() { guardar.por('mapv-demo-v4', { eventos: S.eventos, espacos: S.espacos, lideres: S.lideres }); },
 };
 
 // ================= Comunicação com o servidor =================
@@ -157,6 +155,15 @@ const textoHoras = (min) => (min <= 0 ? 'livre' : min < 60 ? `${min} min ocupado
 const quando = (i) => (i.diaTodo ? 'Dia inteiro' : `${hora(i.ev.start)} – ${minHora(i.fim)}`);
 
 // conflitos de um evento novo/editado com os que já existem no mesmo espaço
+// Cultos fixos: todos já sabem, por isso não viram evento (sem aviso e sem "próximo evento").
+// Aparecem marcados no calendário e entram no aviso de choque de horário do espaço principal.
+const CULTOS_FIXOS = [
+  { dia: 0, nome: 'Culto de domingo', ini: '19:00', fim: '21:00' },
+  { dia: 4, nome: 'Culto de quinta', ini: '20:00', fim: '22:00', semFim: true },
+];
+const fixosDoDia = (s) => CULTOS_FIXOS.filter((c) => deIso(s).getDay() === c.dia);
+const horaFixo = (c) => (c.semFim ? `às ${hora(c.ini)}` : `das ${hora(c.ini)} às ${hora(c.fim)}`);
+
 function conflitos(cand) {
   if (!cand.date || !cand.space || cand.space === 'fora') return [];
   const a = cand.date; const b = iso(somaDias(deIso(cand.date), cand.recur && cand.recur !== 'none' ? 365 : 60));
@@ -167,7 +174,13 @@ function conflitos(cand) {
   if (fim <= ini) fim = ini + 60;
   const outras = porDia(instancias(minhas[0], minhas[minhas.length - 1], cand.space).filter((i) => i.ev.id !== cand.id));
   const achados = [];
-  for (const d of minhas) for (const o of outras[d] || []) if (o.ini < fim && ini < o.fim) achados.push(o);
+  for (const d of minhas) {
+    if (cand.space === S.espacos[0]?.id) for (const c of fixosDoDia(d)) {
+      const ci = paraMin(c.ini), cf = paraMin(c.fim);
+      if (ci < fim && ini < cf) achados.push({ ev: { id: 'fixo', title: `${c.nome} (culto fixo)`, start: c.ini }, data: d, ini: ci, fim: cf, diaTodo: false });
+    }
+    for (const o of outras[d] || []) if (o.ini < fim && ini < o.fim) achados.push(o);
+  }
   return achados;
 }
 
@@ -257,6 +270,7 @@ function vistaMes() {
     const s = iso(d); const its = g[s] || []; const oc = minutosOcupados(its);
     cels.push(`<button class="cel${its.length ? ' tem' : ''}${d.getMonth() !== m ? ' outro-mes' : ''}${s === hoje ? ' hoje' : ''}" data-acao="dia" data-data="${s}" aria-label="${diaNome(s)}: ${its.length ? its.length + ' eventos' : 'livre'}">
       <span class="cel-n">${d.getDate()}</span>
+      ${fixosDoDia(s).map((c) => `<span class="cel-fixo" title="${c.nome} ${horaFixo(c)}">${icone('culto', 'ic-fixo')}${hora(c.ini)}</span>`).join('')}
       ${its.length ? `<span class="cel-pontos" aria-hidden="true">${'<i></i>'.repeat(Math.min(its.length, 3))}</span>` : ''}
       <span class="cel-evs">${its.slice(0, 3).map((i) => `<span class="${i.ev.space === 'fora' ? 'fora' : ''}">${i.diaTodo ? '' : hora(i.ev.start) + ' '}${esc(i.ev.title)}</span>`).join('')}${its.length > 3 ? `<em>mais ${its.length - 3}</em>` : ''}</span>
     </button>`);
@@ -269,6 +283,7 @@ function vistaMes() {
       <div class="mes-sem">${DIAS_CURTO.map((d) => `<span>${d}</span>`).join('')}</div>
       <div class="mes-grade">${cels.join('')}</div>
     </div></div>
+    <p class="legenda-fixos">${icone('culto', 'ic-fixo')}Cultos fixos: ${CULTOS_FIXOS.map((c) => `${DIAS[c.dia].replace('-feira', '')} ${horaFixo(c)}`).join(' e ')}</p>
   </section>`;
 }
 
@@ -472,7 +487,8 @@ function verDia(data) {
   abrirFolha(`
     <div class="painel-cab"><div style="margin-right:auto"><span class="det-tipo">${textoHoras(oc) === 'livre' ? 'Igreja livre' : capital(textoHoras(oc))}</span><h2>${capital(diaNome(data))}</h2></div>
       <button class="botao-redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
-    <div style="margin-bottom:20px">${its.length ? its.map((i) => item(i)).join('') : `<div class="vazio placa">${icone('livre')}Nada marcado neste dia.</div>`}</div>
+    ${fixosDoDia(data).map((c) => `<div class="fixo-linha">${icone('culto')}<span><b>${c.nome}</b><small>Culto fixo, ${horaFixo(c)} · ${esc(S.espacos[0]?.nome || 'Templo')}</small></span></div>`).join('')}
+    <div style="margin-bottom:20px">${its.length ? its.map((i) => item(i)).join('') : `<div class="vazio placa">${icone('livre')}${fixosDoDia(data).length ? 'Nenhum outro evento neste dia.' : 'Nada marcado neste dia.'}</div>`}</div>
     <div class="acoes"><button class="botao botao-ouro" data-novo style="margin-left:auto">Marcar neste dia<span class="bolha">${icone('marcar', 'ic-p')}</span></button></div>`, (p) => {
     p.querySelector('[data-novo]').onclick = () => formulario({}, { date: data });
   });

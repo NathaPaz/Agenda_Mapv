@@ -67,7 +67,7 @@ function escolherPessoa(depois) {
 }
 const garantirPessoa = () => { if (S.lideres.some((l) => nomeLider(l) === S.nome)) return !exigirPush(); S.nome = ''; escolherPessoa(); return false; };
 const $app = document.getElementById('app');
-const espacoNome = (id) => (id === 'fora' ? 'Fora da igreja' : S.espacos.find((e) => e.id === id)?.nome || 'Espaço removido');
+const espacoNome = (id) => (id === 'igreja' ? 'Igreja toda' : id === 'fora' ? 'Fora da igreja' : S.espacos.find((e) => e.id === id)?.nome || 'Espaço removido');
 
 // ================= Dados de demonstração (prévia sem servidor) =================
 function dadosDemo() {
@@ -133,6 +133,7 @@ async function chamar(metodo, caminho, corpo) {
 function instancias(a, b, filtro = 'todos') {
   const lista = [];
   for (const ev of S.eventos) {
+    if (ev.type === 'recesso') continue; // recesso é período, tratado à parte
     if (filtro !== 'todos' && ev.space !== filtro) continue;
     for (const data of datasDoEvento(ev, a, b)) {
       const diaTodo = !!ev.all_day || !ev.start;
@@ -155,6 +156,22 @@ const textoHoras = (min) => (min <= 0 ? 'livre' : min < 60 ? `${min} min ocupado
 const quando = (i) => (i.diaTodo ? 'Dia inteiro' : `${hora(i.ev.start)} – ${minHora(i.fim)}`);
 
 // conflitos de um evento novo/editado com os que já existem no mesmo espaço
+// ---------- Recesso: período com cor própria, dias seguidos formam uma faixa ----------
+const ehRecesso = (ev) => ev.type === 'recesso';
+function diasDeRecesso(a, b) { // { 'aaaa-mm-dd': { ev, ini, fim } }
+  const mapa = {};
+  for (const ev of S.eventos.filter(ehRecesso)) {
+    const fimEv = ev.end_date || ev.date;
+    for (let d = deIso(ev.date); iso(d) <= fimEv; d = somaDias(d, 1)) {
+      const s = iso(d); if (s < a || s > b) continue;
+      mapa[s] = { ev, ini: s === ev.date, fim: s === fimEv };
+    }
+  }
+  return mapa;
+}
+const periodo = (ini, fim) => { const a = deIso(ini), b = deIso(fim); const n = Math.round((b - a) / 864e5) + 1;
+  return { texto: ini === fim ? `${a.getDate()}/${a.getMonth() + 1}` : `${a.getDate()}/${a.getMonth() + 1} a ${b.getDate()}/${b.getMonth() + 1}`, dias: n }; };
+
 // Cultos fixos: todos já sabem, por isso não viram evento (sem aviso e sem "próximo evento").
 // Aparecem marcados no calendário e entram no aviso de choque de horário do espaço principal.
 const CULTOS_FIXOS = [
@@ -174,7 +191,9 @@ function conflitos(cand) {
   if (fim <= ini) fim = ini + 60;
   const outras = porDia(instancias(minhas[0], minhas[minhas.length - 1], cand.space).filter((i) => i.ev.id !== cand.id));
   const achados = [];
+  const rec = diasDeRecesso(minhas[0], minhas[minhas.length - 1]);
   for (const d of minhas) {
+    if (rec[d] && cand.type !== 'recesso') { const r = rec[d].ev; achados.push({ ev: { id: 'rec', title: `${r.title} (recesso, ${periodo(r.date, r.end_date || r.date).texto})`, start: null }, data: d, ini: DIA_TODO.ini, fim: DIA_TODO.fim, diaTodo: true }); }
     if (cand.space === S.espacos[0]?.id) for (const c of fixosDoDia(d)) {
       const ci = paraMin(c.ini), cf = paraMin(c.fim);
       if (ci < fim && ini < cf) achados.push({ ev: { id: 'fixo', title: `${c.nome} (culto fixo)`, start: c.ini }, data: d, ini: ci, fim: cf, diaTodo: false });
@@ -252,6 +271,10 @@ function vistaInicio() {
     </button>`;
   }).join('');
   return `<section class="revela">
+    ${(() => { const r = S.eventos.filter(ehRecesso).filter((e) => (e.end_date || e.date) >= hoje && e.date <= iso(somaDias(new Date(), 45))).sort((x, y) => x.date.localeCompare(y.date))[0];
+      if (!r) return '';
+      const ja = r.date <= hoje;
+      return `<button class="rec-aviso" data-acao="ver" data-id="${r.id}" data-data="${r.date}">${icone('recesso')}<span><b>${ja ? 'Em recesso' : esc(r.title)}</b><small>${ja ? `${esc(r.title)} até ${periodo(r.end_date || r.date, r.end_date || r.date).texto}` : `De ${periodo(r.date, r.end_date || r.date).texto}, ${periodo(r.date, r.end_date || r.date).dias} dias`}</small></span></button>`; })()}
     <button class="cta-marcar" data-acao="novo">${icone('marcar')}<span><b>Marcar nova agenda</b><small>Reservar data e espaço da igreja</small></span>${icone('depois', 'ic-p')}</button>
     ${destaque}
     ${lista ? `<h2 class="secao-tit">Em seguida</h2><div class="bloco-lista seguintes">${lista}</div>` : ''}
@@ -265,12 +288,19 @@ function vistaMes() {
   const ult = new Date(y, m + 1, 0, 12); const fim = somaDias(ult, 6 - ult.getDay());
   const g = porDia(instancias(iso(ini), iso(fim), S.filtro));
   const doMes = instancias(iso(prim), iso(ult), S.filtro);
+  const rec = diasDeRecesso(iso(ini), iso(fim));
+  const sel = S.selRec; const selA = sel?.ini, selB = sel?.fim || sel?.ini;
   const cels = [];
   for (let d = ini; d <= fim; d = somaDias(d, 1)) {
     const s = iso(d); const its = g[s] || []; const oc = minutosOcupados(its);
-    cels.push(`<button class="cel${its.length ? ' tem' : ''}${d.getMonth() !== m ? ' outro-mes' : ''}${s === hoje ? ' hoje' : ''}" data-acao="dia" data-data="${s}" aria-label="${diaNome(s)}: ${its.length ? its.length + ' eventos' : 'livre'}">
-      <span class="cel-n">${d.getDate()}</span>
-      ${fixosDoDia(s).map((c) => `<span class="cel-fixo" title="${c.nome} ${horaFixo(c)}">${icone('culto', 'ic-fixo')}${hora(c.ini)}</span>`).join('')}
+    const r = rec[s]; const dom = d.getDay() === 0, sab = d.getDay() === 6;
+    const classeRec = r ? ` rec${r.ini || dom ? ' r-ini' : ''}${r.fim || sab ? ' r-fim' : ''}` : '';
+    const naSel = sel && selA && s >= (selA < selB ? selA : selB) && s <= (selA < selB ? selB : selA);
+    const classeSel = naSel ? ` sel${s === (selA < selB ? selA : selB) || dom ? ' r-ini' : ''}${s === (selA < selB ? selB : selA) || sab ? ' r-fim' : ''}` : '';
+    const rotRec = r && (r.ini || dom) ? `<span class="rec-rot">${esc(r.ev.title)}</span>` : '';
+    cels.push(`<button class="cel${its.length ? ' tem' : ''}${classeRec}${classeSel}${d.getMonth() !== m ? ' outro-mes' : ''}${s === hoje ? ' hoje' : ''}" data-acao="${sel ? 'sel-rec' : 'dia'}" data-data="${s}" aria-label="${diaNome(s)}: ${r ? 'recesso, ' : ''}${its.length ? its.length + ' eventos' : 'livre'}">
+      <span class="cel-n">${d.getDate()}</span>${rotRec}
+      ${r ? '' : fixosDoDia(s).map((c) => `<span class="cel-fixo" title="${c.nome} ${horaFixo(c)}">${icone('culto', 'ic-fixo')}${hora(c.ini)}</span>`).join('')}
       ${its.length ? `<span class="cel-pontos" aria-hidden="true">${'<i></i>'.repeat(Math.min(its.length, 3))}</span>` : ''}
       <span class="cel-evs">${its.slice(0, 3).map((i) => `<span class="${i.ev.space === 'fora' ? 'fora' : ''}">${i.diaTodo ? '' : hora(i.ev.start) + ' '}${esc(i.ev.title)}</span>`).join('')}${its.length > 3 ? `<em>mais ${its.length - 3}</em>` : ''}</span>
     </button>`);
@@ -278,11 +308,13 @@ function vistaMes() {
   const diasLivres = (() => { let n = 0; for (let d = 1; d <= ult.getDate(); d++) if (!minutosOcupados(g[iso(new Date(y, m, d, 12))] || [])) n++; return n; })();
   return `<section class="revela">
     <div class="visao-cab"><h1 class="visao-tit">${capital(MESES[m])} ${y !== new Date().getFullYear() ? y : ''}<small>${doMes.length} ${doMes.length === 1 ? 'evento' : 'eventos'}</small></h1></div>
-    <div class=\"controles\">${passos('Hoje')}${filtros()}</div>
-    <div class="mes placa"><div class="mes-miolo">
+    <div class=\"controles\">${passos('Hoje')}${filtros()}${sel ? '' : `<button class="botao-rec" data-acao="rec-iniciar">${icone('recesso', 'ic-p')}Marcar recesso</button>`}</div>
+    ${sel ? barraSelecao() : ''}
+    <div class="mes placa${sel ? ' selecionando' : ''}"><div class="mes-miolo">
       <div class="mes-sem">${DIAS_CURTO.map((d) => `<span>${d}</span>`).join('')}</div>
       <div class="mes-grade">${cels.join('')}</div>
     </div></div>
+    ${Object.keys(rec).length ? `<p class="legenda-fixos"><i class="leg-rec"></i>Recesso: ${[...new Set(Object.values(rec).map((x) => x.ev))].map((e) => `${esc(e.title)}, ${periodo(e.date, e.end_date || e.date).texto}`).join(' · ')}</p>` : ''}
     <p class="legenda-fixos">${icone('culto', 'ic-fixo')}Cultos fixos: ${CULTOS_FIXOS.map((c) => `${DIAS[c.dia].replace('-feira', '')} ${horaFixo(c)}`).join(' e ')}</p>
   </section>`;
 }
@@ -291,13 +323,14 @@ function vistaMes() {
 function vistaAno() {
   const y = S.cursor.getFullYear(); const hoje = hojeIso();
   const g = porDia(instancias(`${y}-01-01`, `${y}-12-31`, S.filtro));
+  const recAno = diasDeRecesso(`${y}-01-01`, `${y}-12-31`);
   const meses = MESES.map((nome, m) => {
     const prim = new Date(y, m, 1, 12); const n = new Date(y, m + 1, 0).getDate();
     let total = 0; const cel = Array.from({ length: prim.getDay() }, () => '<i class="v"></i>');
     for (let d = 1; d <= n; d++) {
       const s = iso(new Date(y, m, d, 12)); const its = g[s] || []; total += its.length;
       const oc = minutosOcupados(its); const nv = !oc ? '' : oc <= 180 ? 'n1' : oc <= 360 ? 'n2' : 'n3';
-      cel.push(`<i class="${nv}${s === hoje ? ' h' : ''}" title="${d} de ${nome}: ${its.length ? its.map((i) => i.ev.title).join(', ') : 'livre'}"></i>`);
+      cel.push(`<i class="${recAno[s] ? 'rec' : nv}${s === hoje ? ' h' : ''}" title="${d} de ${nome}: ${recAno[s] ? 'recesso' : its.length ? its.map((i) => i.ev.title).join(', ') : 'livre'}"></i>`);
     }
     const atual = y === new Date().getFullYear() && m === new Date().getMonth();
     return `<button class="mini placa${atual ? ' atual' : ''}" data-acao="abrir-mes" data-m="${m}">
@@ -321,6 +354,7 @@ function desenhar() {
   return rolar;
 }
 function irPara(vista) {
+  if (vista !== 'mes') S.selRec = null;
   S.vista = vista; history.replaceState(null, '', '#' + vista);
   desenhar(); window.scrollTo({ top: 0 });
 }
@@ -365,19 +399,20 @@ function verEvento(id, data) {
       <button class="botao-redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
     ${quemLinha(ev)}
     <div class="det-linhas">
+      ${ehRecesso(ev) ? linha('dia', `De ${diaNome(ev.date)} a ${diaNome(ev.end_date || ev.date)}`, `${periodo(ev.date, ev.end_date || ev.date).dias} dias de recesso`) : `
       ${linha('dia', capital(diaNome(data)), ev.end_date && ev.end_date > ev.date ? `De ${diaNome(ev.date)} a ${diaNome(ev.end_date)}` : '')}
       ${linha('hora', quando(i))}
-      ${linha(ev.space === 'fora' ? 'local' : 'espaco', esc(espacoNome(ev.space)), ev.space === 'fora' ? 'Não ocupa a igreja' : 'Espaço reservado neste horário')}
+      ${linha(ev.space === 'fora' ? 'local' : 'espaco', esc(espacoNome(ev.space)), ev.space === 'fora' ? 'Não ocupa a igreja' : 'Espaço reservado neste horário')}`}
       ${serie ? linha('repetir', REPETE[ev.recur], ev.until ? `Até ${diaNome(ev.until)}` : '') : ''}
       ${ev.leader ? linha('pessoa', esc(ev.leader), 'Responsável') : ''}
       ${ev.notes ? linha('nota', esc(ev.notes).replace(/\n/g, '<br>')) : ''}
     </div>
     <div class="acoes">
       <button class="botao botao-perigo esq" data-apagar>${icone('apagar', 'ic-p')}Apagar</button>
-      <button class="botao botao-ouro" data-editar>Editar${serie ? ' a série' : ''}<span class="bolha">${icone('pena', 'ic-p')}</span></button>
+      <button class="botao botao-ouro" data-editar>${ehRecesso(ev) ? 'Mudar as datas' : `Editar${serie ? ' a série' : ''}`}<span class="bolha">${icone('pena', 'ic-p')}</span></button>
     </div>
     <div class="opcoes-apagar" hidden></div>`, (p) => {
-    p.querySelector('[data-editar]').onclick = () => formulario(ev);
+    p.querySelector('[data-editar]').onclick = () => { if (!ehRecesso(ev)) return formulario(ev); fecharFolha(true); S.selRec = { ini: ev.date, fim: ev.end_date || ev.date, id: ev.id, nome: ev.title }; S.cursor = deIso(ev.date); irPara('mes'); };
     p.querySelector('[data-apagar]').onclick = () => {
       const box = p.querySelector('.opcoes-apagar'); box.hidden = false;
       box.innerHTML = serie
@@ -401,7 +436,7 @@ function formulario(ev = {}, preset = {}) {
   if (!S.lideres.some((l) => nomeLider(l) === S.nome)) { S.nome = ''; return escolherPessoa(() => formulario(ev, preset)); }
   const novo = !ev.id;
   const v = { title: '', type: 'culto', space: S.filtro !== 'todos' ? S.filtro : (S.espacos[0]?.id || 'fora'), date: hojeIso(), end_date: '', all_day: 0, start: '19:30', end: '21:30', recur: 'none', until: '', leader: '', notes: '', ...ev, ...preset };
-  const tipoChips = Object.entries(TIPOS).map(([k, t]) => `<button type="button" class="chip" data-tipo="${k}" aria-pressed="${v.type === k}">${icone(t.icone, 'ic-p')}${t.nome}</button>`).join('');
+  const tipoChips = Object.entries(TIPOS).filter(([k]) => k !== 'recesso').map(([k, t]) => `<button type="button" class="chip" data-tipo="${k}" aria-pressed="${v.type === k}">${icone(t.icone, 'ic-p')}${t.nome}</button>`).join('');
   const espChips = [...S.espacos, { id: 'fora', nome: 'Fora da igreja' }].map((e) => `<button type="button" class="chip" data-esp="${e.id}" aria-pressed="${v.space === e.id}">${esc(e.nome)}</button>`).join('');
   abrirFolha(`
     <div class="painel-cab"><h2>${novo ? 'Marcar nova agenda' : 'Editar evento'}</h2><button class="botao-redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
@@ -487,10 +522,12 @@ function verDia(data) {
   abrirFolha(`
     <div class="painel-cab"><div style="margin-right:auto"><span class="det-tipo">${textoHoras(oc) === 'livre' ? 'Igreja livre' : capital(textoHoras(oc))}</span><h2>${capital(diaNome(data))}</h2></div>
       <button class="botao-redondo" data-fechar aria-label="Fechar">${icone('fechar')}</button></div>
-    ${fixosDoDia(data).map((c) => `<div class="fixo-linha">${icone('culto')}<span><b>${c.nome}</b><small>Culto fixo, ${horaFixo(c)} · ${esc(S.espacos[0]?.nome || 'Templo')}</small></span></div>`).join('')}
+    ${(() => { const r = diasDeRecesso(data, data)[data]; return r ? `<button class="rec-linha" data-rec="${r.ev.id}">${icone('recesso')}<span><b>${esc(r.ev.title)}</b><small>Recesso de ${periodo(r.ev.date, r.ev.end_date || r.ev.date).texto} · marcado por ${esc(r.ev.created_by || '')}</small></span>${icone('depois', 'ic-p')}</button>` : ''; })()}
+    ${diasDeRecesso(data, data)[data] ? '' : fixosDoDia(data).map((c) => `<div class="fixo-linha">${icone('culto')}<span><b>${c.nome}</b><small>Culto fixo, ${horaFixo(c)} · ${esc(S.espacos[0]?.nome || 'Templo')}</small></span></div>`).join('')}
     <div style="margin-bottom:20px">${its.length ? its.map((i) => item(i)).join('') : `<div class="vazio placa">${icone('livre')}${fixosDoDia(data).length ? 'Nenhum outro evento neste dia.' : 'Nada marcado neste dia.'}</div>`}</div>
     <div class="acoes"><button class="botao botao-ouro" data-novo style="margin-left:auto">Marcar neste dia<span class="bolha">${icone('marcar', 'ic-p')}</span></button></div>`, (p) => {
     p.querySelector('[data-novo]').onclick = () => formulario({}, { date: data });
+    p.querySelector('[data-rec]')?.addEventListener('click', (e) => verEvento(e.currentTarget.dataset.rec, data));
   });
 }
 
@@ -890,6 +927,24 @@ function registrosDemo() {
   return { registros, pessoas: Object.values(pessoas), resumo: Object.values(resumo), notificacoes, lideres: S.lideres };
 }
 
+function barraSelecao() {
+  const sel = S.selRec; const a = sel.ini, b = sel.fim || sel.ini;
+  const [x, y] = a && b ? (a < b ? [a, b] : [b, a]) : [a, b];
+  const info = x ? periodo(x, y) : null;
+  return `<div class="sel-barra">
+    <p>${!x ? `<b>Toque no primeiro dia</b> do recesso.` : !sel.fim ? `Começa em <b>${info.texto}</b>. Agora <b>toque no último dia</b> (pode passar para o próximo mês).` : `Recesso de <b>${info.texto}</b>, ${info.dias} ${info.dias === 1 ? 'dia' : 'dias'}.`}</p>
+    ${sel.fim ? `<label class="campo"><span>Nome</span><input class="entrada" data-rec-nome value="${esc(sel.nome || 'Recesso de fim de ano')}" maxlength="60"></label>` : ''}
+    <div class="acoes"><button class="botao botao-vidro esq" data-acao="rec-cancelar">Cancelar</button>${sel.fim ? `<button class="botao botao-ouro" data-acao="rec-salvar">${sel.id ? 'Salvar novas datas' : 'Salvar recesso'}</button>` : ''}</div>
+  </div>`;
+}
+async function salvarRecesso() {
+  const sel = S.selRec; const nome = ($app.querySelector('[data-rec-nome]')?.value || '').trim() || 'Recesso';
+  const [ini, fim] = sel.ini < sel.fim ? [sel.ini, sel.fim] : [sel.fim, sel.ini];
+  const corpo = { title: nome, type: 'recesso', space: 'igreja', date: ini, end_date: fim, all_day: 1, start: null, end: null, recur: 'none' };
+  S.selRec = null;
+  await salvarEvento(sel.id ? { ...corpo, id: sel.id } : corpo, sel.id ? 'Recesso alterado' : 'Recesso marcado');
+}
+
 // ================= Cliques =================
 $app.addEventListener('change', async (e) => {
   if (e.target.matches('[data-adm-nome]')) { S.adminNome = e.target.value; desenhar(); return; }
@@ -904,6 +959,14 @@ $app.addEventListener('click', (e) => {
   if (a === 'vista') { e.preventDefault(); if (el.dataset.hoje) S.cursor = new Date(); if (S.vista !== el.dataset.v) irPara(el.dataset.v); else window.scrollTo({ top: 0, behavior: 'smooth' }); }
   else if (a === 'novo') formulario({}, el.dataset.data ? { date: el.dataset.data } : {});
   else if (a === 'trocar') escolherPessoa();
+  else if (a === 'rec-iniciar') { S.selRec = { ini: null, fim: null }; desenhar(); }
+  else if (a === 'rec-cancelar') { S.selRec = null; desenhar(); }
+  else if (a === 'rec-salvar') salvarRecesso();
+  else if (a === 'sel-rec') {
+    const d = el.dataset.data; const sel = S.selRec;
+    if (!sel.ini || sel.fim) { sel.ini = d; sel.fim = null; } else sel.fim = d;
+    const y = window.scrollY; desenhar(); $app.querySelector('main > section')?.classList.remove('revela'); window.scrollTo({ top: y });
+  }
   else if (a === 'adm-aba') { S.adminAba = el.dataset.aba; desenhar(); }
   else if (a === 'adm-filtro') { S.adminNome = el.dataset.nome; S.adminTipo = 'tudo'; S.adminAba = 'historico'; desenhar(); window.scrollTo({ top: 0 }); }
   else if (a === 'adm-tipo') { S.adminTipo = el.dataset.tipo; desenhar(); }

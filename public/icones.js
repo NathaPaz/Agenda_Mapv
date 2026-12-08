@@ -29,6 +29,8 @@ const DESENHOS = {
     C(12, 12, 4.4, 1) + C(12, 12, 4.4) + P('M10 4.6h4M10 19.4h4M4.6 10v4M19.4 10v4') + P('M10.9 10.6h2.2v2.8h-2.2z'),
   manutencao: // chave inglesa: cuidado do templo
     P('M14.6 4.2a4.2 4.2 0 0 0-3.9 5.7l-6.4 6.4a1.7 1.7 0 0 0 2.4 2.4l6.4-6.4a4.2 4.2 0 0 0 5.7-3.9l-2.4 2.4-2.3-.6-.6-2.3z', 1) + P('M14.6 4.2a4.2 4.2 0 0 0-3.9 5.7l-6.4 6.4a1.7 1.7 0 0 0 2.4 2.4l6.4-6.4a4.2 4.2 0 0 0 5.7-3.9l-2.4 2.4-2.3-.6-.6-2.3z'),
+  recesso: // lua: tempo de descanso
+    P('M18.6 14.6A7.6 7.6 0 1 1 9.4 5.4a6.2 6.2 0 0 0 9.2 9.2z', 1) + P('M18.6 14.6A7.6 7.6 0 1 1 9.4 5.4a6.2 6.2 0 0 0 9.2 9.2z') + P('M16.5 4v2.4M15.3 5.2h2.4M20 8.2v1.6M19.2 9h1.6'),
   outro: // estandarte
     P('M6 3.5v17.5') + P('M6 4h12l-2.4 3.6L18 11.2H6', 1) + P('M6 4h12l-2.4 3.6L18 11.2H6'),
 
@@ -85,6 +87,7 @@ export const TIPOS = {
   conferencia: { nome: 'Conferência', icone: 'conferencia' },
   reuniao: { nome: 'Reunião', icone: 'reuniao' },
   manutencao: { nome: 'Manutenção', icone: 'manutencao' },
+  recesso: { nome: 'Recesso', icone: 'recesso' },
   outro: { nome: 'Outro', icone: 'outro' },
 };
 

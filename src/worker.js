@@ -66,10 +66,12 @@ const hh = (t) => { if (!t) return ''; const [h, m] = t.split(':'); return `${+h
 const dataCurta = (s) => { const d = deIso(s); return `${DIAS_C[d.getDay()]}, ${d.getDate()}/${d.getMonth() + 1}`; };
 async function nomeEspaco(env, id) {
   if (id === 'fora') return 'Fora da igreja';
+  if (id === 'igreja') return 'Igreja toda';
   const r = await env.DB.prepare("SELECT value FROM settings WHERE key = 'espacos'").first();
   return (JSON.parse(r?.value || '[]').find((e) => e.id === id) || {}).nome || '';
 }
 async function resumoEvento(env, ev) {
+  if (ev.type === 'recesso') return `Recesso de ${dataCurta(ev.date)}${ev.end_date && ev.end_date !== ev.date ? ` a ${dataCurta(ev.end_date)}` : ''}`;
   const quando = ev.all_day || !ev.start ? `${dataCurta(ev.date)}, dia todo` : `${dataCurta(ev.date)} às ${hh(ev.start)}`;
   const rep = { weekly: ' (toda semana)', biweekly: ' (a cada 15 dias)', monthly: ' (todo mês)', yearly: ' (todo ano)' }[ev.recur] || '';
   return `${quando}${rep} · ${await nomeEspaco(env, ev.space)}`;
@@ -83,7 +85,7 @@ async function lembretes(env) {
   const agora = new Date(Date.now() + FUSO * 3600e3); // relógio de Brasília nas funções UTC
   const hoje = iso(agora); const amanha = iso(somaDias(deIso(hoje), 1));
   const minAgora = agora.getHours() * 60 + agora.getMinutes();
-  const { results: eventos } = await env.DB.prepare('SELECT * FROM events').all();
+  const { results: eventos } = await env.DB.prepare("SELECT * FROM events WHERE type != 'recesso'").all();
   const ja = async (chave) => !!(await env.DB.prepare('SELECT 1 FROM avisos_enviados WHERE chave = ?').bind(chave).first());
   const marcar = (chave) => env.DB.prepare('INSERT OR IGNORE INTO avisos_enviados (chave, em) VALUES (?, ?)').bind(chave, Date.now()).run();
   const espacos = JSON.parse((await env.DB.prepare("SELECT value FROM settings WHERE key = 'espacos'").first())?.value || '[]');
@@ -260,7 +262,7 @@ async function api(req, env, url, ctx) {
       .bind(...cols.map((c) => ev[c] ?? null)).run();
     const criado = await env.DB.prepare('SELECT * FROM events WHERE id = ?').bind(ev.id).first();
     registrar(ctx, env, req, quem, 'Marcou um evento', `${criado.title} — ${await resumoEvento(env, criado)}`);
-    avisar(ctx, env, { titulo: `Novo evento: ${criado.title}`, corpo: `${await resumoEvento(env, criado)}\nMarcado por ${quem}`, url: '/#inicio' }, quem);
+    avisar(ctx, env, { titulo: `${criado.type === 'recesso' ? 'Recesso marcado' : 'Novo evento'}: ${criado.title}`, corpo: `${await resumoEvento(env, criado)}\nMarcado por ${quem}`, url: '/#inicio' }, quem);
     return json(criado, 201);
   }
 
@@ -277,14 +279,14 @@ async function api(req, env, url, ctx) {
     const pulados = (novo.skips || '').split(',').filter((d) => d && !(antes.skips || '').split(',').includes(d));
     registrar(ctx, env, req, quem, pulados.length ? 'Cancelou um dia de evento' : 'Alterou um evento', pulados.length ? `${novo.title} — ${dataCurta(pulados[0])}` : `${novo.title} — ${await resumoEvento(env, novo)}`);
     if (pulados.length) avisar(ctx, env, { titulo: `Cancelado em ${dataCurta(pulados[0])}: ${novo.title}`, corpo: `Só nesse dia; as outras datas continuam.\nCancelado por ${quem}`, url: '/#inicio' }, quem);
-    else avisar(ctx, env, { titulo: `Evento alterado: ${novo.title}`, corpo: `${await resumoEvento(env, novo)}\nAlterado por ${quem}`, url: '/#inicio' }, quem);
+    else avisar(ctx, env, { titulo: `${novo.type === 'recesso' ? 'Recesso alterado' : 'Evento alterado'}: ${novo.title}`, corpo: `${await resumoEvento(env, novo)}\nAlterado por ${quem}`, url: '/#inicio' }, quem);
     return json(novo);
   }
   if (m && req.method === 'DELETE') {
     const antes = await env.DB.prepare('SELECT * FROM events WHERE id = ?').bind(m[1]).first();
     await env.DB.prepare('DELETE FROM events WHERE id = ?').bind(m[1]).run();
     if (antes) registrar(ctx, env, req, quem, 'Apagou um evento', `${antes.title} — ${await resumoEvento(env, antes)}`);
-    if (antes) avisar(ctx, env, { titulo: `Evento apagado: ${antes.title}`, corpo: `${await resumoEvento(env, antes)}\nApagado por ${quem}`, url: '/#inicio' }, quem);
+    if (antes) avisar(ctx, env, { titulo: `${antes.type === 'recesso' ? 'Recesso apagado' : 'Evento apagado'}: ${antes.title}`, corpo: `${await resumoEvento(env, antes)}\nApagado por ${quem}`, url: '/#inicio' }, quem);
     return json({ ok: true });
   }
   return json({ erro: 'Caminho não encontrado.' }, 404);
